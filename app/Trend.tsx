@@ -44,20 +44,39 @@ export function Trend({
         {series.map((s, i) => {
           const y = (v: number) => 164 - (144 * v) / max;
           const color = i ? "#a257df" : "#df087d";
-          const points = s.map((v, j) => 40 + j * 70 + "," + y(v)).join(" ");
+          const curve = s.reduce(
+            (path, v, j) =>
+              j
+                ? path +
+                  " C" +
+                  (5 + j * 70) +
+                  " " +
+                  y(s[j - 1]) +
+                  " " +
+                  (5 + j * 70) +
+                  " " +
+                  y(v) +
+                  " " +
+                  (40 + j * 70) +
+                  " " +
+                  y(v)
+                : "M40 " + y(v),
+            "",
+          );
+          const gradient = "movement" + i;
           return (
             <g key={i}>
-              <polygon
-                points={"40,164 " + points + " 460,164"}
-                fill={color}
-                opacity=".09"
+              <defs>
+                <linearGradient id={gradient} x1="0" x2="0" y1="0" y2="1">
+                  <stop stopColor={color} stopOpacity=".4" />
+                  <stop offset="1" stopColor={color} stopOpacity=".03" />
+                </linearGradient>
+              </defs>
+              <path
+                d={curve + " L460 164 H40Z"}
+                fill={"url(#" + gradient + ")"}
               />
-              <polyline
-                points={points}
-                fill="none"
-                stroke={color}
-                strokeWidth="3"
-              />
+              <path d={curve} fill="none" stroke={color} strokeWidth="3" />
               {s.map((v, j) => (
                 <circle
                   key={j}
@@ -78,9 +97,8 @@ export function Trend({
         })}
         {dates.map((d, i) => (
           <text key={i} textAnchor="middle" x={40 + i * 70} y="193">
-            {d.toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "2-digit",
+            {d.toLocaleDateString(en ? "en-GB" : "ar-SA", {
+              weekday: "short",
               timeZone: "Asia/Riyadh",
             })}
           </text>

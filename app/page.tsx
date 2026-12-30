@@ -1,6 +1,19 @@
 "use client";
 import { useEffect, useState } from "react";
 import {
+  ClipboardCheck,
+  Settings,
+  MapPin,
+  Ellipsis,
+  Check,
+  TrendingUp,
+  Battery,
+  Antenna,
+  Headphones,
+  Plug,
+  Minus,
+  Save,
+  UserPlus,
   Search,
   Moon,
   Sun,
@@ -42,6 +55,13 @@ type Movement = Snapshot["moves"][number] & {
 };
 type Stock = Omit<Snapshot, "moves"> & { moves: Movement[] };
 export default function Page() {
+  const [scope, scopeTo] = useState(""),
+    [catalog, catalogTo] = useState(false),
+    [mode, modeTo] = useState(0),
+    [deviceTab, devicesTo] = useState(false),
+    [pageSize, sizeTo] = useState(7),
+    [marked, mark] = useState<string[]>([]),
+    [saved, save] = useState(false);
   const [login, ask] = useState(false);
   const [data, set] = useState<Stock & { user: { username: string } }>(),
     [en, language] = useState(false),
@@ -250,6 +270,7 @@ export default function Page() {
     z === "RUH" ? t("الرياض", "Riyadh") : t("جدة", "Jeddah");
   const name = (id: string) => projects.find((p) => p.id === id)![lang];
   function start(mode: string, id: string) {
+    save(false);
     open(mode);
     confirm(false);
     edit([]);
@@ -281,6 +302,9 @@ export default function Page() {
   };
   const where = (a: Asset) => (a.project ? name(a.project) : city(a.zone!));
   function navigate(dest: string) {
+    catalogTo(false);
+    devicesTo(false);
+    mark([]);
     go(dest);
     toggle(false);
     show("");
@@ -349,14 +373,18 @@ export default function Page() {
     ["custody", t("العهد", "Custody"), Tag],
     ["stores", t("المستودعات", "Warehouses"), Warehouse],
     ["service", t("الصيانة", "Service"), Wrench],
-    ["reports", t("سجل الحركات", "Movements"), ChartColumn],
+    ["audit", t("الجرد", "Stock count"), ClipboardCheck],
+    ["reports", t("التقارير", "Reports"), ChartColumn],
+    ["settings", t("الإعدادات", "Settings"), Settings],
   ] as const;
   const title =
     page === "home"
       ? t("نظرة عامة", "Overview")
       : page === "detail"
         ? productName(sku)
-        : sections.find((s) => s[0] === page)?.[1];
+        : page === "inventory"
+          ? t("إدارة المخزون", "Inventory management")
+          : sections.find((s) => s[0] === page)?.[1];
   const category = (k: string) =>
     k === "RAD" ? <Radio /> : k === "CAM" ? <Camera /> : <Network />;
   const navigation = sections.map(([id, label, Icon]) => (
@@ -367,7 +395,13 @@ export default function Page() {
       className={
         (page === "detail" ? "inventory" : page) === id ? "selected" : ""
       }
-      onClick={() => (id === "service" ? inventory("service") : navigate(id))}
+      onClick={() =>
+        id === "service"
+          ? inventory("service")
+          : id === "settings"
+            ? (toggle(false), show("settings"))
+            : navigate(id)
+      }
     >
       <Icon />
       <span>{label}</span>
@@ -378,12 +412,17 @@ export default function Page() {
       ["", t("إجمالي الأجهزة", "Total devices"), Monitor],
       ["ready", t("متاح للصرف", "Available"), Layers],
       ["away", t("في المشاريع", "On site"), Briefcase],
-      ["service", states.service, Wrench],
+      ...(k
+        ? ([
+            ["inspection", t("فحص", "Inspection"), Wrench],
+            ["repair", states.repair, Settings],
+          ] as const)
+        : ([["service", states.service, Wrench]] as const)),
     ] as const;
     return (
       <div className="metrics">
         {groups.map(([key, label, I]) => (
-          <button key={key} onClick={() => inventory(key, "", k)}>
+          <button key={key} onClick={() => inventory(key, k ? "" : scope, k)}>
             <I />
             <span>
               {label}
@@ -402,6 +441,32 @@ export default function Page() {
           </button>
         ))}
       </div>
+    );
+  }
+  const scoped = assets.filter((a) => !scope || a.zone === scope);
+  const recent = moves.filter((m) => !scope || m.zone === scope);
+  function bars(list: Asset[], k = "") {
+    const available = list.filter((a) => stateOf(a) === "ready");
+    return (
+      <section className="bars">
+        <h2>
+          <Layers />
+          {k
+            ? t("المتاح للصرف", "Available")
+            : t("توزيع المخزون على المستودعات", "Available by warehouse")}
+        </h2>
+        {["RUH", "JED"].map((z) => {
+          const n = available.filter((a) => a.zone === z).length;
+          return (
+            <button key={z} onClick={() => inventory("ready", z, k)}>
+              <Warehouse />
+              {city(z)}
+              <progress value={n} max={available.length || 1} />
+              <b>{n}</b>
+            </button>
+          );
+        })}
+      </section>
     );
   }
   function stores(list: Asset[], k = "") {
@@ -451,7 +516,8 @@ export default function Page() {
         t("نوع الحركة", "Type"),
         t("المشروع", "Project"),
         t("رقم الأصل", "Asset ID"),
-        t("التاريخ والوقت", "Date & time"),
+        t("الوقت", "Time"),
+        t("الحالة", "Status"),
       ],
       list
         .slice()
@@ -459,7 +525,7 @@ export default function Page() {
         .map((m) => (
           <tr key={m.id}>
             <td>
-              <bdi>MOV-{m.id}</bdi>
+              <bdi>MOV-{String(m.id).padStart(4, "0")}</bdi>
             </td>
             <td>
               <span className={"chip " + m.action}>
@@ -468,7 +534,9 @@ export default function Page() {
                   : t("استرجاع", "Return")}
               </span>
             </td>
-            <td>{name(m.project)}</td>
+            <td>
+              <Layers /> {name(m.project)}
+            </td>
             <td>
               <button
                 onClick={() => view(assets.find((a) => a.serial === m.serial)!)}
@@ -480,10 +548,16 @@ export default function Page() {
               <bdi>
                 {new Date(m.happened_at).toLocaleString("en-GB", {
                   timeZone: "Asia/Riyadh",
-                  dateStyle: "short",
+                  dateStyle: page === "home" ? undefined : "short",
                   timeStyle: "short",
                 })}
               </bdi>
+            </td>
+            <td>
+              <span className="chip ready">
+                <Check />
+                {t("تم التنفيذ", "Completed")}
+              </span>
             </td>
           </tr>
         )),
@@ -553,6 +627,13 @@ export default function Page() {
   );
   const last = moves.findLast((m) => m.serial === asset);
   const searchHits = assets.filter((a) => matches(a, q));
+  const thumb = (k: string) =>
+    k === "RAD" ? (
+      <img className="thumb" src="/radio.webp" alt="" />
+    ) : (
+      category(k)
+    );
+  const draftKey = "packing-" + data.user.username;
   const logout = async () => {
     try {
       const r = await fetch("/api/session", {
@@ -560,6 +641,7 @@ export default function Page() {
         headers: { "Content-Type": "application/json" },
       });
       if (!r.ok) throw Error();
+      sessionStorage.removeItem(draftKey);
       window.location.reload();
     } catch {
       fail(true);
@@ -597,6 +679,10 @@ export default function Page() {
       </aside>
       <div className="content">
         <header>
+          <div className="mobileLogo">
+            <img src="/mark.webp" alt="SC" />
+            Smart Channels
+          </div>
           <button
             aria-label="Menu"
             onClick={() =>
@@ -626,9 +712,23 @@ export default function Page() {
           </button>
           <button onClick={() => language(!en)}>{t("EN", "عربي")}</button>
         </header>
-        <main>
+        <main data-page={page}>
           <div className="row">
             <h1>{title}</h1>
+            {page === "home" && (
+              <select
+                aria-label="Scope"
+                value={scope}
+                onChange={(e) => scopeTo(e.target.value)}
+              >
+                <option value="">{t("كل المستودعات", "All warehouses")}</option>
+                {["RUH", "JED"].map((z) => (
+                  <option key={z} value={z}>
+                    {city(z)}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="tools">
               <button
                 aria-label="Refresh"
@@ -661,17 +761,42 @@ export default function Page() {
           )}
           {page === "home" && (
             <>
-              {metrics(assets)}
+              <nav className="mobileModes">
+                {[
+                  t("توزيع المخزون", "Distribution"),
+                  t("حركة المخزون", "Activity"),
+                  t("مستوى المخزون", "Levels"),
+                ].map((v, i) => (
+                  <button
+                    key={v}
+                    className={mode === i ? "active" : ""}
+                    onClick={() => modeTo(i)}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </nav>
+              <div className={"overview mode" + mode}>
+                {metrics(scoped)}
+                {bars(scoped)}
+                <button
+                  className="primary mobileScan"
+                  onClick={() => lookup(true)}
+                >
+                  <ScanLine />
+                  {t("مسح الباركود", "Scan barcode")}
+                </button>
+              </div>
               <div className="columns">
                 <section>
                   <h2>
-                    <ChartColumn />
+                    <TrendingUp />
                     {t("حركة المخزون", "Stock movements")}{" "}
                     <small>{t("آخر ٧ أيام", "Last 7 days")}</small>
                   </h2>
-                  <Trend moves={moves} en={en} />
+                  <Trend moves={recent} en={en} />
                 </section>
-                {stores(assets)}
+                {stores(scoped)}
               </div>
               <section>
                 <div className="row">
@@ -683,7 +808,7 @@ export default function Page() {
                     {t("عرض الكل", "View all")}
                   </button>
                 </div>
-                {history(moves.slice(-5))}
+                {history(recent.slice(-3))}
               </section>
             </>
           )}
@@ -699,120 +824,239 @@ export default function Page() {
             <>
               <nav>
                 <button
-                  className={!kind ? "active" : ""}
-                  onClick={() => {
-                    filterKind("");
-                    jump(0);
-                  }}
+                  className={catalog ? "active" : ""}
+                  onClick={() => catalogTo(true)}
                 >
-                  {t("الكل", "All")}
+                  <Layers />
+                  {t("الأصناف", "Products")}
                 </button>
-                {products.map((p) => (
-                  <button
-                    key={p.sku}
-                    className={p.sku === kind ? "active" : ""}
-                    onClick={() => {
-                      filterKind(p.sku);
-                      jump(0);
-                    }}
-                  >
-                    {category(p.sku)}
-                    {p[lang]}
-                  </button>
-                ))}
+                <button
+                  className={!catalog ? "active" : ""}
+                  onClick={() => catalogTo(false)}
+                >
+                  <Monitor />
+                  {t("الأجهزة", "Devices")}
+                </button>
               </nav>
-              <section className="filters">
-                <input
-                  type="search"
-                  value={term}
-                  placeholder={t("بحث عن جهاز", "Find device")}
-                  onChange={(e) => {
-                    find(e.target.value);
-                    jump(0);
-                  }}
-                />
-                <select
-                  value={wh}
-                  onChange={(e) => {
-                    filterWh(e.target.value);
-                    jump(0);
-                  }}
-                >
-                  <option value="">{t("كل المواقع", "All locations")}</option>
-                  {["RUH", "JED"].map((z) => (
-                    <option value={z} key={z}>
-                      {city(z)}
-                    </option>
+              {catalog ? (
+                <section>
+                  {products.map((p) => (
+                    <button
+                      className="catalog"
+                      key={p.sku}
+                      onClick={() => details(p.sku)}
+                    >
+                      {thumb(p.sku)}
+                      {p[lang]} · {assets.filter((a) => a.sku === p.sku).length}
+                    </button>
                   ))}
-                </select>
-                <select
-                  value={status}
-                  onChange={(e) => {
-                    filterStatus(e.target.value);
-                    jump(0);
-                  }}
-                >
-                  <option value="">{t("كل الحالات", "All states")}</option>
-                  {Object.entries(states).map(([k, v]) => (
-                    <option value={k} key={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </section>
-              <section>
-                {table(
-                  [
-                    t("الجهاز", "Device"),
-                    t("رقم الأصل", "Asset ID"),
-                    t("الموقع", "Location"),
-                    t("الحالة", "Status"),
-                    t("الإجراء", "Action"),
-                  ],
-                  subset.slice(pg * 10, pg * 10 + 10).map((a) => (
-                    <tr key={a.serial}>
-                      <td>
-                        <button onClick={() => details(a.sku)}>
-                          {category(a.sku)}
-                          {productName(a.sku)}
+                </section>
+              ) : (
+                <>
+                  <section className="filters">
+                    <label>
+                      {t("التصنيف", "Category")}
+                      <select
+                        aria-label="Category"
+                        value={kind}
+                        onChange={(e) => {
+                          filterKind(e.target.value);
+                          jump(0);
+                        }}
+                      >
+                        <option value="">
+                          {t("كل التصنيفات", "All categories")}
+                        </option>
+                        {products.map((p) => (
+                          <option key={p.sku} value={p.sku}>
+                            {p[lang]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <input
+                      type="search"
+                      value={term}
+                      placeholder={t("بحث عن جهاز", "Find device")}
+                      onChange={(e) => {
+                        find(e.target.value);
+                        jump(0);
+                      }}
+                    />
+                    <label>
+                      {t("المستودع", "Warehouse")}
+                      <select
+                        value={wh}
+                        onChange={(e) => {
+                          filterWh(e.target.value);
+                          jump(0);
+                        }}
+                      >
+                        <option value="">
+                          {t("كل المواقع", "All locations")}
+                        </option>
+                        {["RUH", "JED"].map((z) => (
+                          <option value={z} key={z}>
+                            {city(z)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label>
+                      {t("الحالة", "Status")}
+                      <select
+                        value={status}
+                        onChange={(e) => {
+                          filterStatus(e.target.value);
+                          jump(0);
+                        }}
+                      >
+                        <option value="">
+                          {t("كل الحالات", "All states")}
+                        </option>
+                        {Object.entries(states).map(([k, v]) => (
+                          <option value={k} key={k}>
+                            {v}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </section>
+                  <section>
+                    {table(
+                      [
+                        t("الجهاز", "Device"),
+                        t("رقم الأصل", "Asset ID"),
+                        t("الموقع", "Location"),
+                        t("الحالة", "Status"),
+                        t("الإجراء", "Action"),
+                      ],
+                      subset
+                        .slice(pg * pageSize, (pg + 1) * pageSize)
+                        .map((a) => (
+                          <tr key={a.serial}>
+                            <td>
+                              <div className="tools">
+                                <input
+                                  type="checkbox"
+                                  aria-label={a.serial}
+                                  checked={marked.includes(a.serial)}
+                                  onChange={(e) =>
+                                    mark(
+                                      e.target.checked
+                                        ? [...marked, a.serial]
+                                        : marked.filter((x) => x !== a.serial),
+                                    )
+                                  }
+                                />
+                                <button onClick={() => details(a.sku)}>
+                                  {thumb(a.sku)}
+                                  {productName(a.sku)}
+                                </button>
+                              </div>
+                            </td>
+                            <td>
+                              <bdi>{a.serial}</bdi>
+                            </td>
+                            <td>
+                              <MapPin /> {where(a)}
+                            </td>
+                            <td>
+                              <span className={"chip " + stateOf(a)}>
+                                {states[stateOf(a)]}
+                              </span>
+                            </td>
+                            <td>
+                              <button
+                                aria-label={t("التفاصيل", "Details")}
+                                onClick={() => view(a)}
+                              >
+                                <Ellipsis />
+                              </button>
+                            </td>
+                          </tr>
+                        )),
+                    )}
+                    <div className="row">
+                      <button disabled={!pg} onClick={() => jump(pg - 1)}>
+                        {t("السابق", "Prev")}
+                      </button>
+                      {Array.from(
+                        {
+                          length: Math.min(
+                            5,
+                            Math.ceil(subset.length / pageSize),
+                          ),
+                        },
+                        (_, i) =>
+                          i +
+                          Math.max(
+                            0,
+                            Math.min(
+                              pg - 2,
+                              Math.ceil(subset.length / pageSize) - 5,
+                            ),
+                          ),
+                      ).map((n) => (
+                        <button
+                          key={n}
+                          className={pg === n ? "active" : ""}
+                          onClick={() => jump(n)}
+                        >
+                          {n + 1}
                         </button>
-                      </td>
-                      <td>
-                        <bdi>{a.serial}</bdi>
-                      </td>
-                      <td>{where(a)}</td>
-                      <td>
-                        <span className={"chip " + stateOf(a)}>
-                          {states[stateOf(a)]}
-                        </span>
-                      </td>
-                      <td>
-                        <button onClick={() => view(a)}>
-                          {t("التفاصيل", "Details")}
+                      ))}{" "}
+                      {subset.length} {t("نتيجة", "results")}
+                      <select
+                        aria-label="Rows"
+                        value={pageSize}
+                        onChange={(e) => {
+                          sizeTo(+e.target.value);
+                          jump(0);
+                        }}
+                      >
+                        {[7, 25, 50, 100, 350].map((n) => (
+                          <option key={n}>{n}</option>
+                        ))}
+                      </select>
+                      {marked.length > 0 && (
+                        <button
+                          onClick={() => {
+                            const url = URL.createObjectURL(
+                              new Blob([marked.join("\n")]),
+                            );
+                            const a = document.createElement("a");
+                            a.href = url;
+                            a.download = "serials.txt";
+                            a.click();
+                            URL.revokeObjectURL(url);
+                          }}
+                        >
+                          {t("تنزيل", "Export")} ({marked.length})
                         </button>
-                      </td>
-                    </tr>
-                  )),
-                )}
-                <div className="row">
-                  <button disabled={!pg} onClick={() => jump(pg - 1)}>
-                    {t("السابق", "Prev")}
-                  </button>
-                  {pg + 1} / {Math.max(1, Math.ceil(subset.length / 10))} ·{" "}
-                  {subset.length} {t("نتيجة", "results")}
-                  <button
-                    disabled={subset.length <= (pg + 1) * 10}
-                    onClick={() => jump(pg + 1)}
-                  >
-                    {t("التالي", "Next")}
-                  </button>
-                </div>
-              </section>
+                      )}
+                      <button
+                        disabled={subset.length <= (pg + 1) * pageSize}
+                        onClick={() => jump(pg + 1)}
+                      >
+                        {t("التالي", "Next")}
+                      </button>
+                    </div>
+                  </section>
+                </>
+              )}
+            </>
+          )}
+          {page === "audit" && (
+            <>
+              {picker}
+              {bars(stock, sku)}
+              {allocation()}
             </>
           )}
           {["projects", "detail", "custody"].includes(page) && (
             <>
-              {picker}
+              {page !== "detail" && picker}
               <section className="product">
                 {sku === "RAD" && <img src="/radio.webp" alt="" />}
                 <div>
@@ -825,27 +1069,46 @@ export default function Page() {
                       className="primary"
                       onClick={() => issue()}
                     >
-                      <Plus />
+                      <UserPlus />
                       {t("إضافة إلى عهدة", "Add to custody")}
                     </button>
                   </div>
                   {metrics(stock, sku)}
-                  <div className="row">
-                    <button onClick={() => inventory("inspection", "", sku)}>
-                      {states.inspection} ·{" "}
-                      {stock.filter((a) => a.condition === "inspection").length}
-                    </button>
-                    <button onClick={() => inventory("repair", "", sku)}>
-                      {states.repair} ·{" "}
-                      {stock.filter((a) => a.condition === "repair").length}
-                    </button>
-                  </div>
                 </div>
               </section>
-              <div className="columns">
-                {allocation()}
-                {stores(stock, sku)}
-              </div>
+              <nav>
+                <button
+                  className={!deviceTab ? "active" : ""}
+                  onClick={() => devicesTo(false)}
+                >
+                  <History />
+                  {t("سجل الحركات", "Movements")}
+                </button>
+                <button
+                  className={deviceTab ? "active" : ""}
+                  onClick={() => devicesTo(true)}
+                >
+                  <Radio />
+                  {t("الأجهزة", "Devices")}
+                </button>
+              </nav>
+              {deviceTab ? (
+                <section className="list">
+                  {stock.map((a) => (
+                    <button key={a.serial} onClick={() => view(a)}>
+                      {a.serial} · {where(a)} · {states[stateOf(a)]}
+                    </button>
+                  ))}
+                </section>
+              ) : (
+                <>
+                  <div className="columns">
+                    {bars(stock, sku)}
+                    {allocation()}
+                  </div>
+                  {page === "detail" && <section>{history(log)}</section>}
+                </>
+              )}
               {page === "custody" && (
                 <section>
                   <h2>{t("سجل التسليم", "Issue history")}</h2>
@@ -862,7 +1125,8 @@ export default function Page() {
           </p>
         </main>
         <nav className="mobile">
-          {navigation.slice(0, 4)}
+          {navigation.slice(0, 3)}
+          {navigation[6]}
           <button onClick={() => toggle(true)}>
             <Menu />
             {t("المزيد", "More")}
@@ -871,6 +1135,17 @@ export default function Page() {
       </div>
       {popup && (
         <dialog
+          className={
+            "popup-" +
+            popup +
+            (popup === "scan" && q && searchHits.length === 1 ? " matched" : "")
+          }
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              show("");
+            }
+          }}
           ref={(el) => {
             if (el && !el.open) el.showModal();
           }}
@@ -878,15 +1153,31 @@ export default function Page() {
         >
           <div className="row">
             <h2>
-              {popup === "asset"
-                ? t("تفاصيل الجهاز", "Device details")
-                : t("البحث الموحد", "Global search")}
+              {popup === "settings"
+                ? t("الإعدادات", "Settings")
+                : popup === "scan"
+                  ? t("مسح الباركود", "Scan barcode")
+                  : popup === "asset"
+                    ? t("تفاصيل الجهاز", "Device details")
+                    : t("البحث الموحد", "Global search")}
             </h2>
             <button aria-label="Close" onClick={() => show("")}>
               <X />
             </button>
           </div>
-          {popup === "asset" && current ? (
+          {popup === "settings" ? (
+            <div className="tools">
+              <button onClick={() => theme(!dark)}>
+                <Moon />
+                {t("المظهر", "Theme")}
+              </button>
+              <button onClick={() => language(!en)}>{t("EN", "عربي")}</button>
+              <button onClick={logout}>
+                <LogOut />
+                {t("خروج", "Exit")}
+              </button>
+            </div>
+          ) : popup === "asset" && current ? (
             <>
               <h2>
                 {category(current.sku)} {productName(current.sku)}{" "}
@@ -944,7 +1235,7 @@ export default function Page() {
                     const a = assets.find(
                       (a) => a.serial === s || a.imei === s,
                     );
-                    if (a) view(a);
+                    if (a) search(a.serial);
                     else {
                       search(s);
                       show("search");
@@ -955,7 +1246,7 @@ export default function Page() {
               <div className="search">
                 <Search />
                 <input
-                  autoFocus
+                  autoFocus={popup !== "scan"}
                   type="search"
                   placeholder={t(
                     "الرقم أو الاسم أو IMEI",
@@ -970,6 +1261,7 @@ export default function Page() {
                   ["all", t("الكل", "All")],
                   ["devices", t("الأجهزة", "Devices")],
                   ["projects", t("المشاريع", "Projects")],
+                  ["custody", t("العهد", "Custody")],
                 ].map(([id, v]) => (
                   <button
                     key={id}
@@ -989,6 +1281,7 @@ export default function Page() {
                     </button>
                   ))}
                 {tab !== "devices" &&
+                  tab !== "custody" &&
                   projects
                     .filter((p) => (p.ar + p.en).toLowerCase().includes(needle))
                     .map((p) => (
@@ -1001,14 +1294,65 @@ export default function Page() {
                       </button>
                     ))}
                 {tab !== "projects" &&
-                  searchHits.map((a) => (
-                    <button key={a.serial} onClick={() => view(a)}>
-                      <bdi>{a.serial}</bdi> · {where(a)}{" "}
-                      <span className={"chip " + stateOf(a)}>
-                        {states[stateOf(a)]}
-                      </span>
-                    </button>
-                  ))}
+                  searchHits
+                    .filter((a) => tab !== "custody" || a.project)
+                    .map((a) =>
+                      q.trim() && searchHits.length <= 5 ? (
+                        <article key={a.serial}>
+                          <div className="tools">
+                            {thumb(a.sku)}
+                            <div>
+                              <h2>
+                                {productName(a.sku)}{" "}
+                                <span className={"chip " + stateOf(a)}>
+                                  {states[stateOf(a)]}
+                                </span>
+                              </h2>
+                              {t("الرقم التسلسلي", "Serial")} ·{" "}
+                              <bdi>{a.serial}</bdi>
+                            </div>
+                          </div>
+                          <p>
+                            <Layers /> {where(a)} · {t("آخر حركة", "Last move")}{" "}
+                            ·{" "}
+                            {(
+                              {
+                                issue: t("صرف", "Issue"),
+                                return: t("استرجاع", "Return"),
+                              } as Record<string, string>
+                            )[
+                              moves.findLast((m) => m.serial === a.serial)
+                                ?.action || ""
+                            ] || "—"}
+                          </p>
+                          <div className="tools">
+                            <button className="primary" onClick={() => view(a)}>
+                              <Monitor />
+                              {t("عرض الجهاز", "View device")}
+                            </button>
+                            {a.project && (
+                              <button
+                                onClick={() => {
+                                  show("");
+                                  select(a.sku);
+                                  start("return", a.project!);
+                                  check([a.serial]);
+                                }}
+                              >
+                                {t("فتح العهدة", "Open custody")}
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      ) : (
+                        <button key={a.serial} onClick={() => view(a)}>
+                          <bdi>{a.serial}</bdi> · {where(a)}{" "}
+                          <span className={"chip " + stateOf(a)}>
+                            {states[stateOf(a)]}
+                          </span>
+                        </button>
+                      ),
+                    )}
               </div>
             </>
           )}
@@ -1016,6 +1360,7 @@ export default function Page() {
       )}
       {action && (
         <dialog
+          className={returning ? "returnForm" : "issueForm"}
           ref={(el) => {
             if (el && !el.open) el.showModal();
           }}
@@ -1026,14 +1371,157 @@ export default function Page() {
         >
           <div className="row">
             <h2>
-              {returning ? t("استرجاع", "Return") : t("صرف", "Issue")} ·{" "}
-              {product[lang]}
+              <Tag />
+              {returning
+                ? t("استرجاع عهدة", "Return custody")
+                : t("إنشاء عهدة", "Create custody")}
             </h2>
             <button aria-label="Close" disabled={busy} onClick={() => open("")}>
               <X />
             </button>
           </div>
           <fieldset disabled={busy}>
+            {!review && (
+              <div className="fields">
+                <label>
+                  {t("المشروع", "Project")}
+                  <select
+                    aria-label="Project"
+                    disabled={returning}
+                    value={project}
+                    onChange={(e) => pick(e.target.value)}
+                  >
+                    {projects.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p[lang]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  {returning
+                    ? t("وجهة الاسترجاع", "Destination")
+                    : t("المستودع", "Warehouse")}
+                  <select
+                    aria-label="Warehouse"
+                    value={zone}
+                    onChange={(e) => {
+                      locate(e.target.value);
+                      if (!returning) check([]);
+                    }}
+                  >
+                    {["RUH", "JED"].map((z) => (
+                      <option key={z} value={z}>
+                        {city(z)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!returning && (
+                  <label>
+                    {t("المستلم", "Recipient")}
+                    <input
+                      value={receiver}
+                      maxLength={120}
+                      placeholder={t("اسم المستلم", "Recipient")}
+                      onChange={(e) => receive(e.target.value)}
+                    />
+                  </label>
+                )}
+              </div>
+            )}
+            {items.length > 0 && (
+              <div className="row chosen">
+                {thumb(sku)}
+                <strong>
+                  {product[lang]} · {items.length}
+                </strong>
+                <bdi>
+                  {items[0]} {items.length > 1 ? " +" + (items.length - 1) : ""}
+                </bdi>
+                {!review && (
+                  <button onClick={() => check([])} aria-label="Clear">
+                    <Trash2 />
+                  </button>
+                )}
+              </div>
+            )}
+            {!review && (
+              <details
+                key={action + sku}
+                ref={(el) => {
+                  if (el && !el.dataset.ready) {
+                    el.open = !items.length;
+                    el.dataset.ready = "1";
+                  }
+                }}
+              >
+                <summary>
+                  {t("أضف منتجًا أو امسح الرمز", "Add product or scan code")} ·{" "}
+                  {items.length}
+                </summary>{" "}
+                <div className="search">
+                  <ScanLine />
+                  <input
+                    placeholder={t("تصفية بالرقم", "Filter serial")}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        const a = eligible.find(
+                          (a) =>
+                            a.serial === filter.trim().toUpperCase() ||
+                            a.imei === filter.trim(),
+                        );
+                        if (a) {
+                          check([...new Set([...items, a.serial])]);
+                          narrow("");
+                        }
+                      }
+                    }}
+                    value={filter}
+                    onChange={(e) => narrow(e.target.value)}
+                  />
+                </div>
+                <button
+                  onClick={() => {
+                    check(
+                      items.length === eligible.length
+                        ? []
+                        : eligible.map((a) => a.serial),
+                    );
+                    narrow("");
+                  }}
+                >
+                  {items.length === eligible.length
+                    ? t("إلغاء التحديد", "Clear")
+                    : t("تحديد الكل", "Select all")}{" "}
+                  ({eligible.length})
+                </button>
+                <div className="list">
+                  {eligible
+                    .filter(
+                      (a) =>
+                        a.serial.includes(filter.trim().toUpperCase()) ||
+                        a.imei?.includes(filter.trim()),
+                    )
+                    .map((a) => (
+                      <label key={a.serial}>
+                        <input
+                          type="checkbox"
+                          checked={items.includes(a.serial)}
+                          onChange={(e) =>
+                            check(
+                              e.target.checked
+                                ? [...items, a.serial]
+                                : items.filter((x) => x !== a.serial),
+                            )
+                          }
+                        />
+                        <bdi>{a.serial}</bdi>
+                      </label>
+                    ))}
+                </div>
+              </details>
+            )}
             {!returning && (
               <>
                 {!review && (
@@ -1054,13 +1542,7 @@ export default function Page() {
                     ))}
                   </select>
                 )}
-                <input
-                  value={receiver}
-                  disabled={review}
-                  maxLength={120}
-                  placeholder={t("اسم المستلم", "Recipient")}
-                  onChange={(e) => receive(e.target.value)}
-                />
+                {review && <strong>{receiver}</strong>}{" "}
                 {review && (
                   <p>
                     {name(project)} · {city(zone)} · {items.length}{" "}
@@ -1072,27 +1554,74 @@ export default function Page() {
                     <div className="row">
                       <strong>{t("ملحقات التجهيز", "Packing list")}</strong>
                       {!review && (
-                        <button onClick={() => edit([])}>
-                          {t("استعادة الافتراضي", "Reset")}
-                        </button>
+                        <>
+                          <button onClick={() => edit([0, 0, 0, 0])}>
+                            {t("بدون ملحقات", "No accessories")}
+                          </button>
+                          <button onClick={() => edit([])}>
+                            {t("استعادة الافتراضي", "Reset")}
+                          </button>
+                        </>
                       )}
                     </div>
                     {labels.map((l, i) => (
                       <div key={l} className="row accessory">
-                        <span>{l}</span>
-                        <input
-                          disabled={review}
-                          aria-label={l}
-                          type="number"
-                          min="0"
-                          max="10000"
-                          value={packing[i]}
-                          onChange={(e) => {
-                            const next = [...custom];
-                            next[i] = Number(e.target.value);
-                            edit(next);
-                          }}
-                        />
+                        <span>
+                          {
+                            [
+                              <Battery key="b" />,
+                              <Antenna key="a" />,
+                              <Plug key="p" />,
+                              <Headphones key="h" />,
+                            ][i]
+                          }{" "}
+                          {l}
+                        </span>
+                        <div className="tools">
+                          <button
+                            disabled={review || packing[i] <= 0}
+                            aria-label={"Minus " + i}
+                            onClick={() =>
+                              edit(
+                                labels.map((_, j) =>
+                                  i === j
+                                    ? packing[i] - 1
+                                    : (custom[j] ?? null),
+                                ),
+                              )
+                            }
+                          >
+                            <Minus />
+                          </button>
+                          <input
+                            disabled={review}
+                            aria-label={l}
+                            type="number"
+                            min="0"
+                            max="10000"
+                            value={packing[i]}
+                            onChange={(e) => {
+                              const next = [...custom];
+                              next[i] = Number(e.target.value);
+                              edit(next);
+                            }}
+                          />
+                          <button
+                            disabled={review || packing[i] >= 10000}
+                            aria-label={"Plus " + i}
+                            onClick={() =>
+                              edit(
+                                labels.map((_, j) =>
+                                  i === j
+                                    ? packing[i] + 1
+                                    : (custom[j] ?? null),
+                                ),
+                              )
+                            }
+                          >
+                            <Plus />
+                          </button>
+                        </div>
                         {!review && (
                           <button
                             aria-label={"Remove " + i}
@@ -1117,75 +1646,71 @@ export default function Page() {
                 )}
               </>
             )}
-            {!review && (
-              <>
-                <select
-                  aria-label="Project"
-                  disabled={returning}
-                  value={project}
-                  onChange={(e) => pick(e.target.value)}
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p[lang]}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Warehouse"
-                  value={zone}
-                  onChange={(e) => {
-                    locate(e.target.value);
-                    check([]);
-                  }}
-                >
-                  <option value="RUH">{city("RUH")} · A</option>
-                  <option value="JED">{city("JED")} · B</option>
-                </select>
-                <div className="search">
-                  <ScanLine />
-                  <input
-                    placeholder={t("تصفية بالرقم", "Filter serial")}
-                    value={filter}
-                    onChange={(e) => narrow(e.target.value)}
-                  />
-                </div>
-                <button
-                  onClick={() => {
-                    check(
-                      items.length === eligible.length
-                        ? []
-                        : eligible.map((a) => a.serial),
-                    );
-                    narrow("");
-                  }}
-                >
-                  {items.length === eligible.length
-                    ? t("إلغاء التحديد", "Clear")
-                    : t("تحديد الكل", "Select all")}{" "}
-                  ({eligible.length})
-                </button>
-                <div className="list">
-                  {eligible
-                    .filter((a) => a.serial.includes(filter.toUpperCase()))
-                    .map((a) => (
-                      <label key={a.serial}>
-                        <input
-                          type="checkbox"
-                          checked={items.includes(a.serial)}
-                          onChange={(e) =>
+            {returning ? (
+              <div className="row chosen">
+                {t("حالة العهدة", "Return status")}
+                <span className="chip inspection">{states.inspection}</span>
+              </div>
+            ) : (
+              <div className="row chosen">
+                <b>
+                  <Layers /> {t("إجمالي القطع", "Total pieces")} ·{" "}
+                  {items.length + packing.reduce((a, b) => a + b, 0)}
+                </b>
+                {!review && (
+                  <>
+                    <button
+                      onClick={() => {
+                        sessionStorage.setItem(
+                          draftKey,
+                          JSON.stringify({
+                            sku,
+                            project,
+                            zone,
+                            receiver,
+                            items,
+                            custom,
+                          }),
+                        );
+                        save(true);
+                      }}
+                    >
+                      <Save />
+                      {saved
+                        ? t("تم حفظ نسخة", "Snapshot saved")
+                        : t("حفظ المسودة", "Save draft")}
+                    </button>
+                    {typeof window !== "undefined" &&
+                      sessionStorage.getItem(draftKey) && (
+                        <button
+                          onClick={() => {
+                            const d = JSON.parse(
+                              sessionStorage.getItem(draftKey)!,
+                            );
+                            select(d.sku);
+                            pick(d.project);
+                            locate(d.zone);
+                            receive(d.receiver);
+                            edit(d.custom);
                             check(
-                              e.target.checked
-                                ? [...items, a.serial]
-                                : items.filter((x) => x !== a.serial),
-                            )
-                          }
-                        />
-                        <bdi>{a.serial}</bdi>
-                      </label>
-                    ))}
-                </div>
-              </>
+                              d.items.filter((id: string) =>
+                                assets.some(
+                                  (a) =>
+                                    a.serial === id &&
+                                    a.zone === d.zone &&
+                                    a.sku === d.sku &&
+                                    stateOf(a) === "ready",
+                                ),
+                              ),
+                            );
+                          }}
+                        >
+                          {t("استعادة المسودة", "Restore draft")}
+                        </button>
+                      )}
+                  </>
+                )}
+              </div>
             )}
             {review && (
               <button onClick={() => confirm(false)}>

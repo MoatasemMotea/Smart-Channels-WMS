@@ -11,3 +11,16 @@
 
 # First milestone
 - Local bilingual distribution view, light/dark switch, demo search by name, serial or IMEI, stock by warehouse, project balances, multi-select issue and partial/full return to inspection.
+
+## Private training preview verification
+- Verified the foundation branch on Node 24 and a fresh local PostgreSQL 19 cluster using a private Unix socket. Used only synthetic fixtures and a storekeeper account.
+- npm ci, five movement tests, three PostgreSQL integration tests, production build and typecheck passed.
+- Checked the app on port 3000 with the preview origin via HTTP API. Anonymous access and invalid credentials failed. Login and logout succeeded. One Falcons return to Jeddah inspection reduced custody from 50 to 49 without increasing availability. A duplicate returned 409. One Riyadh issue reduced available radios from 100 to 99. All 350 assets and 142 movements remained after PostgreSQL restart.
+- The external preview gateway was not tested in a signed-in browser. Training storage is local to the temporary environment. Accounts have no automatic expiry.
+
+## V2 preview update from bb4c687
+- Applied upgrade-v2 on the existing training database. Before and after checks found 350 assets, 142 movements, 2 dispatches and 1 operator. No training reset or new stock submissions.
+- Implemented the seven supplied inline visual references with responsive components, scoped dashboard, product/device tabs, movement chart, selected serial export, search cards, tab-local packing drafts and QR fallback. No reference screen is used as a background.
+- npm ci, npm run build, npm run typecheck, five movement tests and four PostgreSQL integration tests passed. Chromium exercised sign-in/out, light/dark, lookup, packing review and return selection, English mobile layout and simulated QR video. Browser traffic routed locally with the configured preview origin. Physical camera and external gateway remain unverified.
+- Counts and chart reflect actual training history. Stock count view is read-only. Product creation and Excel import have no write API and remain pending. Drafts are local to the browser tab and accessory counts remain batch metadata.
+- Pre-push verification on feat/wms-foundation repeated type checking, all five inventory tests and all four integration tests in isolated schemas. The existing preview continued serving HTTP 200 on port 3000.
