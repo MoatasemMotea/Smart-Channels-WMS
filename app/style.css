@@ -1,0 +1,322 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    16px "IBM Plex Sans Arabic",
+    Arial,
+    sans-serif;
+}
+.wms,
+dialog {
+  --paper: white;
+  --bg: #f6f6fb;
+  --ink: #231733;
+  --edge: #e6e3ee;
+  --accent: #762587;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100vh;
+}
+.wms.dark,
+.dark dialog {
+  --bg: #15101e;
+  --paper: #241c30;
+  --ink: #faf5ff;
+  --edge: #40364d;
+  --accent: #eba3ff;
+  color-scheme: dark;
+}
+header,
+main {
+  padding: 22px max(5vw, (100vw - 1180px)/2);
+}
+header,
+.row,
+button,
+nav,
+.tools,
+header strong,
+h2,
+.search,
+label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.row,
+header {
+  justify-content: space-between;
+}
+header {
+  background: linear-gradient(110deg, #421642, #20102f);
+  color: white;
+}
+i {
+  font: bold italic 19px Arial;
+  background: #db087a;
+  border-radius: 50%;
+  padding: 10px 7px;
+}
+small,
+.tools span {
+  color: #f5bade;
+}
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+button,
+select {
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+  padding: 7px 14px;
+  background: var(--paper);
+  cursor: pointer;
+  justify-content: center;
+  white-space: nowrap;
+}
+button:hover,
+button.active {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+header button,
+header button:hover {
+  background: #ffffff10;
+  border-color: #ffffff40;
+  color: white;
+}
+svg {
+  width: 19px;
+  height: 19px;
+}
+.search,
+section,
+dialog {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 6px 22px #30154205;
+}
+.search {
+  padding: 12px 18px;
+  position: relative;
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+}
+.results {
+  position: absolute;
+  top: 100%;
+  inset-inline: 0;
+  max-height: 250px;
+  overflow: auto;
+  z-index: 2;
+  box-shadow: 0 14px 30px #19062b22;
+}
+.results button {
+  width: 100%;
+  justify-content: start;
+  border: 0;
+}
+nav {
+  margin: 20px 0;
+  overflow: auto;
+}
+.stats,
+.grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(4, 1fr);
+}
+.stats b {
+  display: block;
+  font-size: 34px;
+}
+.stats section:first-child,
+.primary,
+.primary:hover {
+  background: linear-gradient(115deg, #632579, #b50875);
+  color: white;
+}
+.grid {
+  grid-template-columns: minmax(0, 2fr) minmax(290px, 1fr);
+  margin-top: 20px;
+}
+h2 {
+  font-size: 20px;
+  margin: 0 0 20px;
+}
+h2 svg,
+td strong,
+.active {
+  color: var(--accent);
+}
+.scroll {
+  overflow: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+th,
+td {
+  text-align: start;
+  padding: 12px 9px;
+  border-bottom: 1px solid var(--edge);
+}
+th {
+  background: var(--bg);
+  font-size: 14px;
+}
+progress,
+.primary {
+  width: 100%;
+  margin: 9px 0 15px;
+  accent-color: #aa137c;
+}
+p {
+  font-size: 14px;
+}
+dialog {
+  width: min(94%, 500px);
+  min-height: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: #21112d88;
+}
+fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.list {
+  max-height: 32vh;
+  overflow: auto;
+}
+label {
+  padding: 7px;
+  cursor: pointer;
+  border-bottom: 1px solid var(--edge);
+}
+input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: #922381;
+}
+@media (max-width: 970px) {
+  .grid {
+    grid-template-columns: 100%;
+  }
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  h1 {
+    font-size: 23px;
+  }
+  section {
+    padding: 13px;
+  }
+  .tools span,
+  small {
+    display: none;
+  }
+  button {
+    padding: 8px;
+  }
+  .stats b {
+    font-size: 26px;
+  }
+  header,
+  main {
+    padding: 16px 4vw;
+  }
+  nav {
+    gap: 5px;
+    font-size: 14px;
+  }
+  .search {
+    padding: 10px;
+  }
+}
+@media (max-width: 650px) {
+  nav {
+    flex-wrap: wrap;
+  }
+  table,
+  tbody {
+    display: block;
+  }
+  thead {
+    position: absolute;
+    clip-path: inset(100%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  tr {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    align-items: center;
+    border-top: 1px solid var(--edge);
+    padding: 10px 0;
+    gap: 5px;
+  }
+  td {
+    border: 0;
+    padding: 4px;
+  }
+  td:first-child {
+    grid-column: 1/3;
+    grid-row: 1;
+    font-weight: 600;
+  }
+  td:last-child {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  td button {
+    width: 100%;
+  }
+  td::before {
+    font-size: 12px;
+    display: block;
+    opacity: 0.8;
+  }
+  td:nth-child(2)::before {
+    content: "المصروف";
+  }
+  td:nth-child(3)::before {
+    content: "المسترجع";
+  }
+  td:nth-child(4)::before {
+    content: "المتبقي";
+  }
+  html[lang="en"] td:nth-child(2)::before {
+    content: "Issued";
+  }
+  html[lang="en"] td:nth-child(3)::before {
+    content: "Returned";
+  }
+  html[lang="en"] td:nth-child(4)::before {
+    content: "Balance";
+  }
+}
