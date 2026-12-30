@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import type { Snapshot } from "../lib/demo";
 export default function Page() {
-  const [data, set] = useState<Snapshot>(),
+  const [login, ask] = useState(false);
+  const [data, set] = useState<Snapshot & { user: { username: string } }>(),
     [en, language] = useState(false),
     [dark, theme] = useState(false),
     [q, search] = useState(""),
@@ -38,7 +39,7 @@ export default function Page() {
     success(0);
     try {
       const res = await fetch(
-        "/api/demo",
+        "/api/stock",
         body
           ? {
               method: "POST",
@@ -47,6 +48,13 @@ export default function Page() {
             }
           : { cache: "no-store" },
       );
+      if (res.status === 401) {
+        set(undefined);
+        ask(true);
+        open("");
+        check([]);
+        return;
+      }
       if (!res.ok) throw Error();
       set(await res.json());
       if (body) {
@@ -70,6 +78,91 @@ export default function Page() {
     "تعذّر تنفيذ الطلب. حدّث الأرصدة وحاول مجددًا.",
     "Request failed. Refresh balances and retry.",
   );
+  if (login)
+    return (
+      <div className="wms signin">
+        <section>
+          <div className="row">
+            <strong dir="ltr">Smart Channels WMS</strong>
+            <button onClick={() => language(!en)}>{t("EN", "عربي")}</button>
+          </div>
+          <h1>{t("تسجيل الدخول", "Sign in")}</h1>
+          <p>
+            {t(
+              "بيئة تدريب • استخدم حساب التدريب فقط",
+              "Training environment • Use a training account only",
+            )}
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              wait(true);
+              fail(false);
+              try {
+                const res = await fetch("/api/session", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify(
+                    Object.fromEntries(new FormData(e.currentTarget)),
+                  ),
+                });
+                if (!res.ok) throw Error();
+                ask(false);
+                await load();
+              } catch {
+                fail(true);
+              } finally {
+                wait(false);
+              }
+            }}
+          >
+            <label>
+              {t("اسم المستخدم أو البريد الإلكتروني", "Username or email")}
+              <input
+                name="identifier"
+                autoComplete="username"
+                required
+                dir="ltr"
+              />
+            </label>
+            <label>
+              {t("كلمة المرور", "Password")}
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                dir="ltr"
+              />
+            </label>
+            <label>
+              {t(
+                "رمز التحقق للمالك والمدير",
+                "Authenticator code for owner and manager",
+              )}
+              <input
+                name="otp"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                dir="ltr"
+              />
+            </label>
+            {error && (
+              <p role="alert">
+                {t(
+                  "تعذّر الدخول. تحقّق من بياناتك أو حاول لاحقًا.",
+                  "Sign-in failed. Check your details or try later.",
+                )}
+              </p>
+            )}
+            <button disabled={busy} className="primary">
+              {t("دخول", "Sign in")}
+            </button>
+          </form>
+        </section>
+      </div>
+    );
   if (!data)
     return (
       <main>
@@ -112,7 +205,7 @@ export default function Page() {
     narrow("");
     success(0);
   }
-  const icons = [Radio, Camera, Network];
+  const icons = [Camera, Radio, Network];
   return (
     <div className={dark ? "wms dark" : "wms"}>
       <header>
@@ -120,7 +213,24 @@ export default function Page() {
           <i>SC</i> Smart Channels <small>WMS</small>
         </strong>
         <div className="tools">
-          <span>{t("بيانات تجريبية", "Demo data")}</span>
+          <span>{data.user.username}</span>
+          <button
+            disabled={busy}
+            onClick={async () => {
+              try {
+                const r = await fetch("/api/session", {
+                  method: "DELETE",
+                  headers: { "Content-Type": "application/json" },
+                });
+                if (!r.ok) throw Error();
+                window.location.reload();
+              } catch {
+                fail(true);
+              }
+            }}
+          >
+            {t("خروج", "Exit")}
+          </button>
           <button onClick={() => language(!en)}>{t("EN", "عربي")}</button>
           <button aria-label="Theme" onClick={() => theme(!dark)}>
             {dark ? <Sun /> : <Moon />}
@@ -298,8 +408,8 @@ export default function Page() {
         </div>
         <p>
           {t(
-            "بيئة تجريبية مؤقتة • المسترجعات بانتظار الفحص ولا تدخل الرصيد المتاح.",
-            "Temporary demo • Returned items await inspection before becoming available.",
+            "بيئة تدريب • المسترجعات بانتظار الفحص ولا تدخل الرصيد المتاح.",
+            "Training • Returned items await inspection before becoming available.",
           )}
         </p>
         {action && (

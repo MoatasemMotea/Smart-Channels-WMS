@@ -25,6 +25,7 @@ CREATE TABLE movement (
  action text NOT NULL CHECK(action IN ('issue','return')),
  happened_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE movement ADD COLUMN dispatch_id uuid;
 CREATE INDEX movement_by_asset ON movement(serial,project);
 CREATE FUNCTION move_batch(p_serials text[], p_project text, p_zone text, p_action text)
 RETURNS integer LANGUAGE plpgsql AS $$
@@ -47,7 +48,7 @@ BEGIN
  IF affected <> cardinality(p_serials) THEN
    RAISE EXCEPTION 'Duplicate, stale or ineligible asset';
  END IF;
- INSERT INTO movement(serial,project,zone,action)
- SELECT unnest(p_serials),p_project,p_zone,p_action;
+ INSERT INTO movement(serial,project,zone,action,dispatch_id)
+ SELECT unnest(p_serials),p_project,p_zone,p_action, nullif(current_setting('wms.dispatch_id',true),'')::uuid;
  RETURN affected;
 END $$;

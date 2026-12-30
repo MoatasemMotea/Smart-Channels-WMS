@@ -1,1 +1,4 @@
-export default {serverExternalPackages:['@electric-sql/pglite'],outputFileTracingIncludes:{'/api/demo':['./db/*.sql']},devIndicators:false}
+export default {
+  serverExternalPackages: ["@electric-sql/pglite", "@node-rs/argon2", "pg"],
+  devIndicators: false,
+};

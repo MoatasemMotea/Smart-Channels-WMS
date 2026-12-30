@@ -1,7 +1,9 @@
-# Foundation
-Next.js App Router and TypeScript render a bilingual dashboard. The server-only API loads synthetic fixtures into in-memory PostgreSQL via PGlite. SQL tables separate model, device, project, zone and movement. A device resides in one zone or one project. Movement counts represent historical throughput. Current quantities derive from device state. Returns enter inspection.
+# Training environment
+Next.js App Router, Node 24, TypeScript and PostgreSQL. The application requires WMS_DATABASE_URL. PGlite runs only the isolated movement tests. Initial setup atomically loads db/schema.sql, db/demo.sql and db/accounts.sql. Never apply this training bootstrap to production.
 
-One SQL function locks serials in stable order and requires exact affected count before recording the entire batch. The demo uses one database per server process and sends a small consistent snapshot after writes. It has no independent warehouse workers, persistent storage, users, or external connections.
+A serial resides in one zone or one project. Issued and returned counts measure historical throughput. Current balances come from asset state. Returns enter inspection. A transaction locks the session and active operator, inserts a dispatch UUID, and passes it via transaction-local configuration to move_batch. The function locks serials in stable order and checks the affected count before recording movements. Any error rolls back the whole operation. Only synthetic historical rows may lack attribution.
 
-## Production transition
-Use versioned PostgreSQL migrations, a persistent pool, tenant and role scoping, warehouse permissions, login/MFA, actor IDs, custody document links and idempotency keys before accepting real movements. Restrict direct table changes. Replace demo snapshots with indexed paginated search and SQL aggregates. Exercise locking with separate connections, test backup recovery and benchmark at scale. Keep temporary seed SQL out of production migrations.
+The training API requires login and same-origin JSON writes. Passwords use Argon2id. Owner and manager require fresh TOTP steps. Sessions use opaque random tokens, hashed server-side, eight-hour expiry, HttpOnly and SameSite Strict cookies. Use HTTPS outside loopback. Five failed attempts block an account for ten minutes. All three roles can see and move training stock. There is no web account management or restore endpoint.
+
+## Before real use
+Implement managed enrollment, recovery, per-action and warehouse permissions, login throttling across accounts, audited lifecycle changes, production migrations, restricted database grants, backups and restore tests. Replace full training snapshots and hard-coded fixture codes with indexed scoped queries and pagination. Validate 100k+ scale. Keep company data and credentials out of training environments.

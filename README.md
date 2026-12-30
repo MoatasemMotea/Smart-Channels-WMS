@@ -1,19 +1,27 @@
 # Smart Channels Warehouse Management System
 
-نموذج محلي تجريبي لإدارة الصرف والاسترجاع بين مستودعي الرياض وجدة والمشاريع. البيانات مؤقتة ومشتركة بين جلسات عملية الخادم الواحدة. يمنع إدخال بيانات حقيقية.
+بيئة تدريب محلية لحركات المخزون بين الرياض وجدة والمشاريع. تحفظ PostgreSQL الحسابات والحركات. استخدم بيانات تدريب فقط.
 
-## Local preview
+## Local training setup
 
-Use Node 24. From the repository root run:
+Use Node 24 and a dedicated blank PostgreSQL database. Set WMS_DATABASE_URL in the process environment (never Git). Run commands from the project root:
 
     npm ci
+    node db/setup.ts init-training
+
+This command initializes synthetic fixtures once. It fails rather than resetting an existing schema. Set WMS_NEW_PASSWORD privately for each provisioning command (15–256 characters), then unset it before starting Next.js.
+
+    node db/setup.ts add-user storekeeper clerk clerk@example.org
+
+Roles are owner, manager and storekeeper. For each owner or manager, provision a separate authenticator secret with a trusted secret manager. Set WMS_TOTP_<username> using the exact lowercase username suffix for both setup and runtime. Use a random 20-byte secret encoded as 32 uppercase base32 characters. Enroll it privately in an authenticator (TOTP, SHA1, 30 seconds, 6 digits). Never share credentials or place secrets in the repository.
+
     npm test
-    npm run typecheck
+    node --test tests/pg.integration.ts
     npm run build
+    npm run typecheck
     npm start
 
-Open http://127.0.0.1:3000. For development use npm run dev instead of build/start.
-No credentials, network database, or migration commands are needed. The first API call boots a temporary PostgreSQL instance via PGlite. Restart to reset. This demo has no authentication and must stay local.
+Use http://127.0.0.1:3000 exactly. If changing the local port, set WMS_ORIGIN to match without a trailing slash. For development use npm run dev. The integration test creates and drops a random isolated schema in the training database and requires schema creation privileges.
 
 ## Try it
 

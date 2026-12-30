@@ -320,3 +320,34 @@ input[type="checkbox"] {
     content: "Balance";
   }
 }
+.wms.signin {
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: radial-gradient(ellipse at top right, #672157, #170e27 75%);
+}
+.signin section {
+  width: min(430px, 100%);
+  padding: 32px;
+}
+.signin label {
+  display: block;
+  padding: 8px 0;
+  border: none;
+}
+.signin input {
+  display: block;
+  width: 100%;
+  padding: 11px;
+  border: 1px solid #cec7d9;
+  border-radius: 9px;
+  margin-top: 6px;
+}
+@media (max-width: 480px) {
+  header strong {
+    font-size: 12px;
+  }
+  header .tools {
+    gap: 4px;
+  }
+}
