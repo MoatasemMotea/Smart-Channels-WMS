@@ -16,7 +16,7 @@ export async function initializeTraining(pool: Pool) {
   const c = await pool.connect();
   try {
     await c.query("begin");
-    for (const script of ["schema", "demo", "accounts"])
+    for (const script of ["schema", "demo", "accounts", "packing"])
       await c.query(await readFile("db/" + script + ".sql", "utf8"));
     await c.query("commit");
   } catch (e) {
@@ -146,6 +146,7 @@ export async function record(
   project: string,
   zone: string,
   action: string,
+  details?: { recipient: string; packing: number[] },
 ) {
   const c = await pool.connect();
   try {
@@ -156,6 +157,32 @@ export async function record(
       [id, digest(token)],
     );
     if (result.rowCount !== 1) throw Error("Unauthorized");
+    if (details) {
+      if (
+        action !== "issue" ||
+        !details.recipient.trim() ||
+        details.recipient.length > 120 ||
+        details.packing.length !== 4 ||
+        details.packing.some(
+          (n) => !Number.isSafeInteger(n) || n < 0 || n > 10000,
+        )
+      )
+        throw Error("Invalid manifest");
+      const skus = await c.query(
+        "select distinct sku from asset where serial=any($1::text[])",
+        [items],
+      );
+      if (
+        skus.rowCount !== 1 ||
+        (skus.rows[0].sku !== "RAD" && details.packing.some(Boolean))
+      )
+        throw Error("Invalid accessory type");
+      await c.query("update dispatch set recipient=$2,packing=$3 where id=$1", [
+        id,
+        details.recipient.trim(),
+        JSON.stringify(details.packing),
+      ]);
+    }
     await c.query("select set_config('wms.dispatch_id',$1,true)", [id]);
     await c.query("select move_batch($1::text[],$2,$3,$4)", [
       items,

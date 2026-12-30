@@ -64,6 +64,38 @@ try {
       /Unauthorized/,
     );
   });
+  await test("issue stores one packing list and recipient even on replay", async () => {
+    await provision(
+      pool,
+      "packer",
+      "pack@example.org",
+      password,
+      "storekeeper",
+    );
+    const key = await login(pool, "packer", password, "");
+    assert.ok(key);
+    const details = { recipient: "Training", packing: [2, 2, 2, 0] };
+    const send = () =>
+      record(
+        pool,
+        key,
+        ["SC-000141", "SC-000142"],
+        "F",
+        "RUH",
+        "issue",
+        details,
+      );
+    await send();
+    await assert.rejects(send());
+    assert.deepEqual(
+      (
+        await pool.query(
+          "select recipient,packing from dispatch where recipient='Training'",
+        )
+      ).rows,
+      [details],
+    );
+  });
 } finally {
   await pool.end();
   await admin.query("drop schema " + schema + " cascade");

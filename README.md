@@ -28,3 +28,12 @@ Use http://127.0.0.1:3000 exactly. If changing the local port, set WMS_ORIGIN to
 Search SC-000001 or IMEI suffix 00001. Select radio, return one unit from Falcons, and choose a destination. The project balance drops from 50 to 49. Available stock stays at 100 until inspection. Issue another serial from available stock or return the remaining project balance. Use refresh to see changes made in another tab.
 
 Read [scope](docs/REQUIREMENTS.md), [design](docs/ARCHITECTURE.md) and [delivery status](docs/PROGRESS.md) before adding features.
+
+## Updating an existing training database to V2
+
+Keep the existing training WMS_DATABASE_URL and WMS_ORIGIN. After updating the branch, run npm ci and then:
+
+    node db/setup.ts upgrade-v2
+    npm run build
+
+Restart the training service on its configured port. The upgrade only adds recipient and packing fields and is idempotent. Do not run init-training on an existing database. Packing quantities describe the issue batch and do not debit separate accessory inventory.

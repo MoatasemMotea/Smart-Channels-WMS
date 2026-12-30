@@ -11,7 +11,7 @@ export async function GET() {
     rows: [data],
   } = await db.query(`
  select (select json_agg(a order by serial) from asset a) assets,
- (select json_agg(m order by id) from movement m) moves,
+ (select json_agg(m order by id) from (select h.*,to_jsonb(d)->>'recipient' as recipient,to_jsonb(d)->'packing' as packing from movement h left join dispatch d on h.dispatch_id=d.id) m) moves,
  (select json_agg(p order by sku) from product p) products,
  (select json_agg(p order by id) from project p) projects`);
   return Response.json(
@@ -27,6 +27,15 @@ export async function POST(request: Request) {
   const data = await request.json().catch(() => null);
   if (
     !Array.isArray(data?.items) ||
+    (data.action === "issue" &&
+      (typeof data.details?.recipient !== "string" ||
+        !data.details.recipient.trim() ||
+        data.details.recipient.length > 120 ||
+        !Array.isArray(data.details.packing) ||
+        data.details.packing.length !== 4 ||
+        data.details.packing.some(
+          (n: number) => !Number.isSafeInteger(n) || n < 0 || n > 10000,
+        ))) ||
     data.items.length > 350 ||
     !data.items.length ||
     !data.items.every(
@@ -46,6 +55,7 @@ export async function POST(request: Request) {
       data.project,
       data.zone,
       data.action,
+      data.action === "issue" ? data.details : undefined,
     );
   } catch (e) {
     return new Response(null, {
