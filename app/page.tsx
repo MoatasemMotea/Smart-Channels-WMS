@@ -1,4 +1,6 @@
 "use client";
+import { Operations, type Ledger } from "./Operations";
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import {
   ClipboardCheck,
@@ -49,12 +51,14 @@ import {
 type Asset = Snapshot["assets"][number] & { mac?: string };
 type Movement = Snapshot["moves"][number] & {
   id: string;
+  dispatch_id?: string;
   happened_at: string;
   recipient?: string;
   packing?: number[];
 };
-type Stock = Omit<Snapshot, "moves"> & { moves: Movement[] };
+type Stock = Ledger & Omit<Snapshot, "moves"> & { moves: Movement[] };
 export default function Page() {
+  const [receipt, viewReceipt] = useState("");
   const [scope, scopeTo] = useState(""),
     [catalog, catalogTo] = useState(false),
     [mode, modeTo] = useState(0),
@@ -135,9 +139,10 @@ export default function Page() {
       set(await res.json());
       jump(0);
       if (body) {
-        success(items.length);
+        success("items" in body ? items.length : 0);
         open("");
       }
+      return true;
     } catch {
       fail(true);
     } finally {
@@ -305,6 +310,7 @@ export default function Page() {
     catalogTo(false);
     devicesTo(false);
     mark([]);
+    viewReceipt("");
     go(dest);
     toggle(false);
     show("");
@@ -625,6 +631,21 @@ export default function Page() {
       ))}
     </nav>
   );
+  const documents = new Map<string, Movement[]>();
+  for (const m of moves)
+    if (m.dispatch_id) {
+      if (!documents.has(m.dispatch_id)) documents.set(m.dispatch_id, []);
+      documents.get(m.dispatch_id)!.push(m);
+    }
+  const lines = documents.get(receipt);
+  const first = lines?.[0];
+  const shortage =
+    sku === "RAD" &&
+    packing.some(
+      (n, i) =>
+        n >
+        (data.balances.find((b) => b.zone === zone && b.kind === i)?.qty ?? 0),
+    );
   const last = moves.findLast((m) => m.serial === asset);
   const searchHits = assets.filter((a) => matches(a, q));
   const thumb = (k: string) =>
@@ -819,7 +840,90 @@ export default function Page() {
               {stores(stock, sku)}
             </>
           )}
-          {page === "reports" && <section>{history(moves)}</section>}
+          {["inventory", "stores", "audit"].includes(page) && (
+            <Operations
+              key={page}
+              {...{ page, t, labels, data, sku, busy, load }}
+            />
+          )}
+          {page === "reports" && (
+            <>
+              <section className="ops">
+                <h3>{t("طباعة المستندات", "Print documents")}</h3>
+                <select
+                  value={receipt}
+                  onChange={(e) => viewReceipt(e.target.value)}
+                >
+                  <option value="">
+                    {t("اختر حركة مسجلة", "Select a posted batch")}
+                  </option>
+                  {[...documents].reverse().map(([id, [m]]) => (
+                    <option value={id} key={id}>
+                      {m.action === "issue"
+                        ? t("صرف", "Issue")
+                        : t("استرجاع", "Return")}{" "}
+                      · {m.project} · {new Date(m.happened_at).toLocaleString()}{" "}
+                      · {id.slice(0, 8)}
+                    </option>
+                  ))}
+                </select>
+                {first && lines && (
+                  <>
+                    <button onClick={() => window.print()}>
+                      {t("طباعة / PDF", "Print / PDF")}
+                    </button>
+                    {createPortal(
+                      <article className="slip" dir="ltr">
+                        <h1>SC WMS · تدريب / Training</h1>
+                        <h2>
+                          {first.action === "issue"
+                            ? "Issue · سند صرف"
+                            : "Return · سند استلام"}
+                        </h2>
+                        <p>
+                          {receipt} ·{" "}
+                          {new Date(first.happened_at).toISOString()}
+                        </p>
+                        <p>
+                          Warehouse / المستودع · {first.zone} — Project /
+                          المشروع · {first.project}
+                        </p>
+                        {first.recipient && (
+                          <p>
+                            Recipient / المستلم · <bdi>{first.recipient}</bdi>
+                          </p>
+                        )}
+                        <p>Devices / الأجهزة · {lines.length}</p>
+                        <ol>
+                          {lines.map((m) => (
+                            <li key={m.id}>{m.serial}</li>
+                          ))}
+                        </ol>
+                        {first.packing?.map((n, i) => (
+                          <p key={i}>
+                            {
+                              [
+                                "Battery بطارية",
+                                "Antenna هوائي",
+                                "Charger شاحن",
+                                "Headset سماعة",
+                              ][i]
+                            }{" "}
+                            · {n}
+                          </p>
+                        ))}
+                        <br />
+                        Released by / المسلم ____________ Received by / المستلم
+                        ____________
+                      </article>,
+                      document.body,
+                    )}
+                  </>
+                )}
+              </section>
+              <section>{history(moves)}</section>
+            </>
+          )}
           {page === "inventory" && (
             <>
               <nav>
@@ -1575,7 +1679,12 @@ export default function Page() {
                               <Headphones key="h" />,
                             ][i]
                           }{" "}
-                          {l}
+                          {l} ·{" "}
+                          {
+                            data.balances.find(
+                              (b) => b.zone === zone && b.kind === i,
+                            )?.qty
+                          }
                         </span>
                         <div className="tools">
                           <button
@@ -1718,8 +1827,17 @@ export default function Page() {
               </button>
             )}
             {error && <p role="alert">{warning}</p>}
+            {!returning && shortage && (
+              <p role="alert">
+                {t(
+                  "رصيد الملحقات غير كافٍ. راجع المستودعات.",
+                  "Insufficient accessories. Check Warehouses.",
+                )}
+              </p>
+            )}
             <button
               disabled={
+                (!returning && shortage) ||
                 !items.length ||
                 (!returning &&
                   (!receiver.trim() ||

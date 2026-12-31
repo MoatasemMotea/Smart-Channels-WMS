@@ -24,3 +24,8 @@
 - npm ci, npm run build, npm run typecheck, five movement tests and four PostgreSQL integration tests passed. Chromium exercised sign-in/out, light/dark, lookup, packing review and return selection, English mobile layout and simulated QR video. Browser traffic routed locally with the configured preview origin. Physical camera and external gateway remain unverified.
 - Counts and chart reflect actual training history. Stock count view is read-only. Product creation and Excel import have no write API and remain pending. Drafts are local to the browser tab and accessory counts remain batch metadata.
 - Pre-push verification on feat/wms-foundation repeated type checking, all five inventory tests and all four integration tests in isolated schemas. The existing preview continued serving HTTP 200 on port 3000.
+
+## V3 training operations
+- Added authenticated model entry, XLSX preview and atomic import, observed serial counts with missing and unexpected serials, versioned accessory adjustments and transactional packing deductions. Printing uses posted batches without submitting new movements. See README for migration and opening balances.
+- Verified Node 24 build and typecheck, 5 PGlite tests and 7 PostgreSQL tests. Reapplied upgrade-v3 on a private synthetic database. Chromium checked Arabic XLSX import, English counts, 390px mobile adjustments and manual entry. Extracted text from issue and return PDFs.
+- Existing training DB untouched. Physical camera remains untested. Proxy refused the earlier preview URL (CONNECT 403). No production release. Counts record discrepancies only. Accessory returns use manual references. Signed document archive, verification QR, scoped access, inspection disposition and production backup/restore remain open.

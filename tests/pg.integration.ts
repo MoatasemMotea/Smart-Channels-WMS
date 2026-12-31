@@ -11,6 +11,7 @@ import {
   logout,
   operator,
   record,
+  operate,
 } from "../lib/access.ts";
 const schema = "test_" + randomBytes(10).toString("hex");
 const admin = connect();
@@ -74,6 +75,15 @@ try {
     );
     const key = await login(pool, "packer", password, "");
     assert.ok(key);
+    for (let kind = 0; kind < 3; kind++)
+      await operate(pool, key, crypto.randomUUID(), {
+        action: "adjust",
+        kind,
+        zone: "RUH",
+        version: 0,
+        delta: 5,
+        reason: "Opening",
+      });
     const details = { recipient: "Training", packing: [2, 2, 2, 0] };
     const send = () =>
       record(
@@ -95,6 +105,82 @@ try {
       ).rows,
       [details],
     );
+  });
+  await test("catalog import rolls back duplicate serials and rejects revoked sessions", async () => {
+    const key = (await login(pool, "packer", password, ""))!;
+    const row = {
+      sku: "TEST",
+      en: "Test",
+      ar: "تجربة",
+      serial: "SC-999999",
+      zone: "JED",
+    };
+    const add = (rows: (typeof row)[]) =>
+      operate(pool, key, crypto.randomUUID(), { action: "catalog", rows });
+    await assert.rejects(add([row, row]));
+    assert.equal(
+      (await pool.query("select * from product where sku='TEST'")).rowCount,
+      0,
+    );
+    await add([row]);
+    await logout(pool, key);
+    await assert.rejects(
+      add([{ ...row, serial: "SC-999998" }]),
+      /Unauthorized/,
+    );
+  });
+  await test("count logs both discrepancies without moving devices", async () => {
+    const key = (await login(pool, "packer", password, ""))!;
+    const op = {
+      action: "count" as const,
+      zone: "JED",
+      sku: "SW",
+      seen: ["SC-000351"],
+    };
+    await assert.rejects(
+      operate(pool, key, crypto.randomUUID(), {
+        ...op,
+        seen: [...op.seen, ...op.seen],
+      }),
+    );
+    const result = await operate(pool, key, crypto.randomUUID(), op);
+    const expected = await pool.query(
+      "select serial from asset where zone='JED' and sku='SW' order by serial",
+    );
+    assert.ok(expected.rowCount);
+    assert.deepEqual(result, {
+      ...op,
+      missing: expected.rows.map((x) => x.serial),
+      extra: op.seen,
+    });
+  });
+  await test("short pack, stale adjustment and replay preserve accessory balances", async () => {
+    const key = (await login(pool, "packer", password, ""))!;
+    const stock = async () =>
+      (
+        await pool.query(
+          "select qty from accessory where zone='RUH' order by kind",
+        )
+      ).rows.map((x) => x.qty);
+    assert.deepEqual(await stock(), [3, 3, 3, 0]);
+    await assert.rejects(
+      record(pool, key, ["SC-000143"], "F", "RUH", "issue", {
+        recipient: "Tester",
+        packing: [1, 1, 1, 1],
+      }),
+      /Insufficient/,
+    );
+    await assert.rejects(
+      operate(pool, key, crypto.randomUUID(), {
+        action: "adjust",
+        kind: 0,
+        zone: "RUH",
+        version: 0,
+        delta: 2,
+        reason: "Stale",
+      }),
+    );
+    assert.deepEqual(await stock(), [3, 3, 3, 0]);
   });
 } finally {
   await pool.end();

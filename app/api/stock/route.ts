@@ -1,4 +1,4 @@
-import { operator, record } from "../../../lib/access";
+import { operator, record, operate } from "../../../lib/access";
 import { database, token, trusted } from "../../../lib/server";
 export const dynamic = "force-dynamic";
 export async function GET() {
@@ -10,7 +10,9 @@ export async function GET() {
   const {
     rows: [data],
   } = await db.query(`
- select (select json_agg(a order by serial) from asset a) assets,
+ select (select json_agg(b) from accessory b) balances,
+ (select json_agg(e order by recorded_at desc) from (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where payload->>'action'<>'catalog' order by recorded_at desc limit 100) e) events,
+ (select json_agg(a order by serial) from asset a) assets,
  (select json_agg(m order by id) from (select h.*,to_jsonb(d)->>'recipient' as recipient,to_jsonb(d)->'packing' as packing from movement h left join dispatch d on h.dispatch_id=d.id) m) moves,
  (select json_agg(p order by sku) from product p) products,
  (select json_agg(p order by id) from project p) projects`);
@@ -25,6 +27,15 @@ export async function POST(request: Request) {
   if (!session || !(await operator(database(), session)))
     return new Response(null, { status: 401 });
   const data = await request.json().catch(() => null);
+  if (["catalog", "adjust", "count"].includes(data?.action)) {
+    try {
+      await operate(database(), session, data.id, data);
+    } catch (e) {
+      console.error("Operation rejected", (e as { code?: string }).code);
+      return new Response(null, { status: 409 });
+    }
+    return GET();
+  }
   if (
     !Array.isArray(data?.items) ||
     (data.action === "issue" &&

@@ -892,3 +892,22 @@ details .list {
     justify-content: center;
   }
 }
+.ops fieldset {border:0;padding:0;min-width:0}
+.ops summary {cursor:pointer;font-weight:700}
+.ops form {display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0}
+.ops label {display:grid;gap:5px;min-width:0}
+.ops :is(input,select,textarea){max-width:100%;padding:9px;border:1px solid #8294a7;border-radius:8px;color:inherit;background:transparent;font:inherit}
+.ops textarea {min-height:100px}
+.ops ol {max-height:240px;overflow:auto;overflow-wrap:anywhere}
+.slip{display:none}
+@media print {
+ @page {size:A4;margin:16mm}
+ body:has(.slip)>:not(.slip){display:none!important}
+ body:has(.slip){background:white!important;overflow:visible!important;height:auto!important}
+ .slip {display:block;color:black;font-size:12pt}
+ .slip:before {content:"SC WMS";position:fixed;top:40%;left:15%;font-size:80pt;opacity:.08;transform:rotate(-30deg)}
+ .slip ol {columns:3}
+}
+.ops fieldset, .ops details {display:block;width:100%;max-width:100%;min-inline-size:0;box-sizing:border-box}
+.ops details {margin:0;padding:0;overflow-wrap:anywhere}
+.ops input {min-width:0;box-sizing:border-box}

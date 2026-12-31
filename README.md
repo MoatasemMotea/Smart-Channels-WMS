@@ -29,11 +29,24 @@ Search SC-000001 or IMEI suffix 00001. Select radio, return one unit from Falcon
 
 Read [scope](docs/REQUIREMENTS.md), [design](docs/ARCHITECTURE.md) and [delivery status](docs/PROGRESS.md) before adding features.
 
-## Updating an existing training database to V2
+## Updating an existing training database to V3
 
 Keep the existing training WMS_DATABASE_URL and WMS_ORIGIN. After updating the branch, run npm ci and then:
 
     node db/setup.ts upgrade-v2
+    node db/setup.ts upgrade-v3
     npm run build
 
-Restart the training service on its configured port. The upgrade only adds recipient and packing fields and is idempotent. Do not run init-training on an existing database. Packing quantities describe the issue batch and do not debit separate accessory inventory.
+Restart the training service on its configured port. Both upgrades are additive and repeatable. Never run init-training on an existing database. Back up before upgrading. Historical batches remain unchanged.
+
+## V3 training workflow
+
+- Warehouses → Accessory stock. Record verified opening quantities for each warehouse and accessory before issuing radios. Balances start at zero. Issue deducts the packing list once. Receive accessories separately with a positive adjustment and return reference. Returning a device alone never implies its accessories came back.
+- Inventory → Add product or import Excel. Use a single first sheet (.xlsx, ≤1 MB, ≤500 data rows) with the exact header below. SKU uses uppercase letters, digits, underscores and hyphens. Repeat the same bilingual names for existing models. Leave both serial and zone empty for a new model without devices. Devices enter ready stock. Review before confirming.
+
+      sku | ar | en | serial | zone
+      MIC | ميكروفون | Microphone | SC-000351 | RUH
+
+  Use separate cells and either RUH or JED. A conflict cancels the entire import.
+- Stock count → Select a model and warehouse. Enter all observed serials including inspection and repair stock. Recording discrepancies preserves locations. Recent activity displays up to 100 counts and adjustments combined.
+- Reports → Select a posted batch. Print or save a bilingual A4 PDF via the browser. Legacy movements without a dispatch ID are excluded.

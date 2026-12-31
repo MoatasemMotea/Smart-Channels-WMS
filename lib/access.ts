@@ -16,7 +16,13 @@ export async function initializeTraining(pool: Pool) {
   const c = await pool.connect();
   try {
     await c.query("begin");
-    for (const script of ["schema", "demo", "accounts", "packing"])
+    for (const script of [
+      "schema",
+      "demo",
+      "accounts",
+      "packing",
+      "operations",
+    ])
       await c.query(await readFile("db/" + script + ".sql", "utf8"));
     await c.query("commit");
   } catch (e) {
@@ -183,6 +189,18 @@ export async function record(
         JSON.stringify(details.packing),
       ]);
     }
+    if (details)
+      for (const [kind, n] of details.packing.entries())
+        if (n) {
+          const r = await c.query(
+            "update accessory set qty=qty-$1,version=version+1 where zone=$2 and kind=$3 and qty >= $1",
+            [n, zone, kind],
+          );
+          if (!r.rowCount)
+            throw Object.assign(Error("Insufficient accessories"), {
+              code: "P0001",
+            });
+        }
     await c.query("select set_config('wms.dispatch_id',$1,true)", [id]);
     await c.query("select move_batch($1::text[],$2,$3,$4)", [
       items,
@@ -192,6 +210,150 @@ export async function record(
     ]);
     await c.query("commit");
     return id;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+type Entry = {
+  sku: string;
+  ar: string;
+  en: string;
+  serial: string;
+  zone: string;
+};
+export type Operation =
+  | { action: "catalog"; rows: Entry[] }
+  | {
+      action: "adjust";
+      zone: string;
+      kind: number;
+      delta: number;
+      reason: string;
+      version: number;
+    }
+  | { action: "count"; zone: string; sku: string; seen: string[] };
+
+export async function operate(
+  pool: Pool,
+  key: string,
+  id: string,
+  input: Operation,
+) {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    const user = await c.query(
+      "select operator_id from login_session join operator_account on operator_id=id where digest=$1 and enabled and expires>now() for share",
+      [digest(key)],
+    );
+    if (!user.rowCount) throw Error("Unauthorized");
+    let payload: object;
+    const valid = (v: unknown, max = 120) =>
+      typeof v === "string" && v.trim().length > 0 && v.length <= max;
+    if (input.action === "catalog") {
+      const { rows } = input;
+      if (!Array.isArray(rows) || !rows.length || rows.length > 500)
+        throw Error("Invalid batch");
+      for (const { sku, en, ar, serial, zone } of rows) {
+        if (
+          typeof zone !== "string" ||
+          (!serial && zone !== "") ||
+          !valid(sku, 32) ||
+          !/^[A-Z0-9_-]+$/.test(sku) ||
+          !valid(ar) ||
+          !valid(en) ||
+          typeof serial !== "string"
+        )
+          throw Error("Invalid product");
+        const created = await c.query(
+          "insert into product(sku,en,ar) values($1,$2,$3) on conflict do nothing",
+          [sku, en, ar],
+        );
+        if (
+          !created.rowCount &&
+          (!serial ||
+            !(
+              await c.query(
+                "select 1 from product where sku=$1 and en=$2 and ar=$3",
+                [sku, en, ar],
+              )
+            ).rowCount)
+        )
+          throw Error("Conflicting product");
+        if (serial) {
+          if (!/^SC-\d{6}$/.test(serial) || !["RUH", "JED"].includes(zone))
+            throw Error("Invalid device");
+          await c.query(
+            "insert into asset(serial,sku,zone,condition) values($1,$2,$3,'ready')",
+            [serial, sku, zone],
+          );
+        }
+      }
+      payload = { action: input.action, rows };
+    } else if (input.action === "adjust") {
+      const { zone, kind, delta, reason, version } = input;
+      if (
+        !valid(reason) ||
+        !Number.isInteger(kind) ||
+        !Number.isInteger(version) ||
+        !Number.isInteger(delta) ||
+        !delta ||
+        Math.abs(delta) > 1000000
+      )
+        throw Error("Invalid adjustment");
+      const r = await c.query(
+        "update accessory set qty=qty+$1,version=version+1 where zone=$2 and kind=$3 and version=$4 returning qty",
+        [delta, zone, kind, version],
+      );
+      if (!r.rowCount) throw Error("Stale balance");
+      payload = {
+        action: input.action,
+        zone,
+        kind,
+        delta,
+        reason,
+        balance: r.rows[0].qty,
+      };
+    } else if (input.action === "count") {
+      const { zone, sku, seen } = input;
+      if (
+        !["RUH", "JED"].includes(zone) ||
+        !Array.isArray(seen) ||
+        seen.length > 10000 ||
+        seen.some((s) => typeof s !== "string" || !/^SC-\d{6}$/.test(s)) ||
+        new Set(seen).size !== seen.length ||
+        !(await c.query("select 1 from product where sku=$1", [sku])).rowCount
+      )
+        throw Error("Invalid count");
+      const expected = new Set<string>(
+        (
+          await c.query(
+            "select serial from asset where sku=$1 and zone=$2 order by serial for share",
+            [sku, zone],
+          )
+        ).rows.map((x) => x.serial),
+      );
+      const actual = new Set(seen);
+      payload = {
+        action: input.action,
+        zone,
+        sku,
+        seen,
+        missing: [...expected].filter((s) => !actual.has(s)),
+        extra: seen.filter((s) => !expected.has(s)),
+      };
+    } else throw Error("Unknown operation");
+    await c.query("insert into operation(id,actor,payload) values($1,$2,$3)", [
+      id,
+      user.rows[0].operator_id,
+      JSON.stringify(payload),
+    ]);
+    await c.query("commit");
+    return payload;
   } catch (e) {
     await c.query("rollback");
     throw e;
