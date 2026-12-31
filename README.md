@@ -51,3 +51,5 @@ Restart the training service on its configured port. Both upgrades are additive 
 - Stock count → Select a model and warehouse. Enter all observed serials including inspection and repair stock. Recording discrepancies preserves locations. Recent activity displays up to 100 counts and adjustments combined.
 - Reports → Select a posted batch. Print or save a bilingual A4 PDF via the browser. Legacy movements without a dispatch ID are excluded.
 - Inspection and repair: rerun `node db/setup.ts upgrade-v3` on earlier V3 training databases before restarting. Open a device via Service or search. Record a finding to release a passed device or send it for repair. Record the handover person on both repair legs. After repair, receive the device for reinspection before release. The device card retains the operator, timestamp and findings.
+
+For Codex setup, isolated checks and pre-launch work, see [docs/CODEX.md](docs/CODEX.md).

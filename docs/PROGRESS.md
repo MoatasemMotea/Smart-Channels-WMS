@@ -34,3 +34,8 @@
 - Added revision-checked service decisions and device history. An inspection can pass or lead to repair. Repair can only return to inspection. The additive upgrade-v3 adds service_revision. No production deployment or changes to the previous training database.
 - Verified build, typecheck, 5 PGlite and 8 PostgreSQL tests including competing decisions, stale replay after a full repair cycle, blocked issue and rollback on duplicate event ID. Chromium recorded Arabic desktop repair, English mobile receipt and release with three persisted events on synthetic data.
 - Service history currently loads in the stock snapshot. Pagination, scoped accounts and signed handover documents remain open.
+
+## Codex pre-launch handoff
+- Added docs/CODEX.md, locked Linux x64 PostgreSQL tooling, disposable development and verification commands. Disabled automatic Next.js edits to the hand-maintained AGENTS.md.
+- Clean dependency installs and two integrated verification runs passed on Node 24 and PostgreSQL 17.12. Five unit and eight integration tests, typecheck, build, login, origin rejection, return, duplicate rejection, logout and cold restore passed. Verified development home 200, anonymous stock 401 and server cleanup.
+- No live credentials, live database, deployment or lasting backup involved. See docs/CODEX.md for unresolved release gates.
