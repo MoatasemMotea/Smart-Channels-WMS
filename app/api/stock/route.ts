@@ -9,15 +9,20 @@ export async function GET() {
   if (!user) return new Response(null, { status: 401 });
   const {
     rows: [data],
-  } = await db.query(`
- select (select json_agg(b) from accessory b) balances,
- (select json_agg(e order by recorded_at desc) from (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where payload->>'action' in ('adjust','count') order by recorded_at desc limit 100) e) events,
+  } = await db.query(
+    `
+ select (select json_agg(b) from accessory b where $1::text is null or b.zone=$1) balances,
+ (select json_agg(e order by recorded_at desc) from (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where ($1 is null or payload->>'zone'=$1) and payload->>'action' in ('adjust','count') order by recorded_at desc limit 100) e) events,
  (select coalesce(json_agg(e order by recorded_at desc),'[]') from
- (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where payload->>'action'='service') e) services,
- (select json_agg(a order by serial) from asset a) assets,
- (select json_agg(m order by id) from (select h.*,to_jsonb(d)->>'recipient' as recipient,to_jsonb(d)->'packing' as packing from movement h left join dispatch d on h.dispatch_id=d.id) m) moves,
+ (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where ($1 is null or payload->>'zone'=$1) and payload->>'action'='service') e) services,
+ (select coalesce(json_agg(a order by serial),'[]') from asset a where $1 is null or a.zone=$1 or (a.project is not null and (select zone from movement where serial=a.serial order by id desc limit 1)=$1)) assets,
+ (select coalesce(json_agg(m order by id),'[]') from (select h.*,to_jsonb(d)->>'recipient' as recipient,to_jsonb(d)->'packing' as packing from movement h left join dispatch d on h.dispatch_id=d.id where $1 is null or h.zone=$1) m) moves,
  (select json_agg(p order by sku) from product p) products,
- (select json_agg(p order by id) from project p) projects`);
+ (select json_agg(p order by id) from project p) projects`,
+    [user.scope_zone],
+  );
+  if (!(await operator(db, session)))
+    return new Response(null, { status: 401 });
   return Response.json(
     { ...data, user },
     { headers: { "Cache-Control": "private,no-store" } },
@@ -26,9 +31,15 @@ export async function GET() {
 export async function POST(request: Request) {
   if (!trusted(request)) return new Response(null, { status: 403 });
   const session = await token();
-  if (!session || !(await operator(database(), session)))
-    return new Response(null, { status: 401 });
+  const user = session && (await operator(database(), session));
+  if (!user) return new Response(null, { status: 401 });
   const data = await request.json().catch(() => null);
+  if (
+    (user.tasks && !user.tasks.includes(data?.action)) ||
+    (user.scope_zone &&
+      (data?.zone !== user.scope_zone || data?.action === "catalog"))
+  )
+    return new Response(null, { status: 403 });
   if (["catalog", "adjust", "count", "service"].includes(data?.action)) {
     try {
       await operate(database(), session, data.id, data);
@@ -72,7 +83,12 @@ export async function POST(request: Request) {
     );
   } catch (e) {
     return new Response(null, {
-      status: (e as { code?: string }).code === "P0001" ? 409 : 500,
+      status:
+        e instanceof Error && e.message === "Unauthorized"
+          ? 403
+          : (e as { code?: string }).code === "P0001"
+            ? 409
+            : 500,
     });
   }
   return GET();

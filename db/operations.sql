@@ -9,3 +9,10 @@ CREATE TABLE IF NOT EXISTS operation (
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(), payload jsonb NOT NULL
 );
 ALTER TABLE asset ADD COLUMN IF NOT EXISTS service_revision integer NOT NULL DEFAULT 0;
+ALTER TABLE operator_account ADD COLUMN IF NOT EXISTS scope_zone text REFERENCES zone,
+ ADD COLUMN IF NOT EXISTS tasks text[],
+ ADD COLUMN IF NOT EXISTS valid_until timestamptz,
+ ADD COLUMN IF NOT EXISTS revision integer NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS movement_latest ON movement(serial,id DESC);
+CREATE INDEX IF NOT EXISTS session_by_operator ON login_session(operator_id);
+CREATE INDEX IF NOT EXISTS operation_recent ON operation(recorded_at DESC);

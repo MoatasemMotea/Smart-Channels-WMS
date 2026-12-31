@@ -1,4 +1,4 @@
-import { Pool } from "pg";
+import { Pool, type PoolClient } from "pg";
 import { hash, verify } from "@node-rs/argon2";
 import { TOTP, Secret } from "otpauth";
 import { randomBytes, createHash, randomUUID } from "node:crypto";
@@ -43,7 +43,7 @@ function authenticator(username: string) {
   });
 }
 export async function provision(
-  pool: Pool,
+  pool: Pool | PoolClient,
   username: string,
   email: string,
   password: string,
@@ -81,7 +81,7 @@ export async function login(
     const {
       rows: [user],
     } = await c.query(
-      "select *,retry_after>now() as blocked from operator_account where enabled and (username=$1 or email=$1) for update",
+      "select *,retry_after>now() as blocked from operator_account where enabled and (valid_until is null or valid_until>clock_timestamp()) and (username=$1 or email=$1) for update",
       [identifier.trim().toLowerCase()],
     );
     if (!user || user.blocked) {
@@ -139,8 +139,10 @@ export async function operator(pool: Pool, token: string) {
     id: number;
     username: string;
     role: string;
+    scope_zone: string | null;
+    tasks: string[] | null;
   }>(
-    "select id,username,role from operator_account join login_session on operator_id=id where digest=$1 and enabled and expires>now()",
+    "select id,username,role,scope_zone,tasks from operator_account join login_session on operator_id=id where digest=$1 and enabled and expires>clock_timestamp() and (valid_until is null or valid_until>clock_timestamp())",
     [digest(token)],
   );
   return result.rows[0];
@@ -159,10 +161,21 @@ export async function record(
     await c.query("begin");
     const id = randomUUID();
     const result = await c.query(
-      "insert into dispatch(id,operator_id) select $1,operator_id from login_session join operator_account on operator_id=id where digest=$2 and enabled and expires>now() for share",
-      [id, digest(token)],
+      "insert into dispatch(id,operator_id) select $1,operator_id from login_session join operator_account on operator_id=id where digest=$2 and enabled and expires>clock_timestamp() and (valid_until is null or valid_until>clock_timestamp()) and (scope_zone is null or scope_zone=$3) and (tasks is null or $4=any(tasks)) for share returning operator_id",
+      [id, digest(token), zone, action],
     );
     if (result.rowCount !== 1) throw Error("Unauthorized");
+    if (action === "return") {
+      await c.query(
+        "select serial from asset where serial=any($1) order by serial for update",
+        [items],
+      );
+      const denied = await c.query(
+        "select 1 from operator_account u cross join unnest($2::text[]) s where u.id=$1 and scope_zone is not null and scope_zone is distinct from (select zone from movement where serial=s order by id desc limit 1)",
+        [result.rows[0].operator_id, items],
+      );
+      if (denied.rowCount) throw Error("Unauthorized");
+    }
     if (details) {
       if (
         action !== "issue" ||
@@ -258,10 +271,16 @@ export async function operate(
   try {
     await c.query("begin");
     const user = await c.query(
-      "select operator_id from login_session join operator_account on operator_id=id where digest=$1 and enabled and expires>now() for share",
+      "select operator_id,scope_zone,tasks from login_session join operator_account on operator_id=id where digest=$1 and enabled and expires>clock_timestamp() and (valid_until is null or valid_until>clock_timestamp()) for share",
       [digest(key)],
     );
     if (!user.rowCount) throw Error("Unauthorized");
+    const { scope_zone, tasks } = user.rows[0];
+    if (
+      (tasks && !tasks.includes(input.action)) ||
+      (scope_zone && (input.action === "catalog" || input.zone !== scope_zone))
+    )
+      throw Error("Unauthorized");
     let payload: object;
     const valid = (v: unknown, max = 120) =>
       typeof v === "string" && v.trim().length > 0 && v.length <= max;
@@ -398,6 +417,134 @@ export async function operate(
     ]);
     await c.query("commit");
     return payload;
+  } catch (e) {
+    await c.query("rollback");
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+export async function accounts(
+  pool: Pool,
+  key: string,
+  input?: Record<string, unknown>,
+) {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+    if (input) await c.query("select pg_advisory_xact_lock(734829)");
+    const actor = (
+      await c.query(
+        `select id from operator_account join login_session on operator_id=id
+   where digest=$1 and enabled and role in ('owner','manager') and expires>clock_timestamp()
+   and (valid_until is null or valid_until>clock_timestamp()) for share`,
+        [digest(key)],
+      )
+    ).rows[0];
+    if (!actor) throw Error("Unauthorized");
+    if (input) {
+      const {
+        action,
+        username,
+        email,
+        password,
+        role,
+        revision,
+        zone,
+        tasks,
+        until,
+      } = input;
+      if (typeof username !== "string" || !/^[a-z0-9_.-]{3,64}$/.test(username))
+        throw Error("Account");
+      if (action === "create") {
+        if (
+          typeof email !== "string" ||
+          typeof password !== "string" ||
+          typeof role !== "string"
+        )
+          throw Error("Fields");
+        await provision(c, username, email, password, role);
+      }
+      const u = (
+        await c.query(
+          "select id,role,revision from operator_account where username=$1 for update",
+          [username],
+        )
+      ).rows[0];
+      if (
+        !u ||
+        u.id === actor.id ||
+        (action !== "create" && revision !== u.revision)
+      )
+        throw Error("Conflict");
+      if (
+        action === "scope" ||
+        (action === "create" && u.role === "storekeeper")
+      ) {
+        if (
+          u.role !== "storekeeper" ||
+          (zone !== null && !["RUH", "JED"].includes(String(zone))) ||
+          (tasks !== null &&
+            (!Array.isArray(tasks) ||
+              tasks.some(
+                (x) =>
+                  ![
+                    "issue",
+                    "return",
+                    "adjust",
+                    "count",
+                    "service",
+                    "catalog",
+                  ].includes(x),
+              ))) ||
+          (until !== null &&
+            (typeof until !== "string" || !(Date.parse(until) > Date.now())))
+        )
+          throw Error("Scope");
+        await c.query(
+          "update operator_account set scope_zone=$2,tasks=$3,valid_until=$4 where id=$1",
+          [u.id, zone, tasks, until],
+        );
+      } else if (action === "reset") {
+        if (
+          typeof password !== "string" ||
+          password.length < 15 ||
+          password.length > 256
+        )
+          throw Error("Password");
+        await c.query(
+          "update operator_account set password_hash=$2 where id=$1",
+          [u.id, await hash(password)],
+        );
+      } else if (action === "disable" || action === "enable") {
+        await c.query("update operator_account set enabled=$2 where id=$1", [
+          u.id,
+          action === "enable",
+        ]);
+      } else if (action !== "revoke" && action !== "create")
+        throw Error("Action");
+      await c.query(
+        "update operator_account set revision=revision+1 where id=$1",
+        [u.id],
+      );
+      await c.query("delete from login_session where operator_id=$1", [u.id]);
+      await c.query(
+        "insert into operation(id,actor,payload) values($1,$2,$3)",
+        [
+          randomUUID(),
+          actor.id,
+          JSON.stringify({ action: "account", change: action, target: u.id }),
+        ],
+      );
+    }
+    const rows = (
+      await c.query(
+        "select id,username,email,role,enabled,scope_zone,tasks,valid_until,revision from operator_account order by username",
+      )
+    ).rows;
+    await c.query("commit");
+    return rows;
   } catch (e) {
     await c.query("rollback");
     throw e;

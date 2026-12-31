@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { TOTP, Secret } from "otpauth";
 import {
+  accounts,
   connect,
   initializeTraining,
   provision,
@@ -242,6 +243,68 @@ try {
       ).rowCount,
       3,
     );
+  });
+  await test("manager scopes, revokes and expires accounts", async () => {
+    const m = new Secret({ size: 20 });
+    process.env.WMS_TOTP_lead = m.base32;
+    await provision(pool, "lead", "lead@example.org", password, "manager");
+    const k = await login(
+      pool,
+      "lead",
+      password,
+      new TOTP({ secret: m }).generate(),
+    );
+    assert.ok(k);
+    const rows = await accounts(pool, k, {
+      action: "create",
+      username: "local",
+      email: "local@example.org",
+      role: "storekeeper",
+      password,
+      zone: "JED",
+      tasks: ["count", "return"],
+      until: null,
+    });
+    assert.ok(rows.every((r) => !("password_hash" in r)));
+    const t = await login(pool, "local", password, "");
+    assert.ok(t);
+    await assert.rejects(accounts(pool, t), /Unauthorized/);
+    await assert.rejects(
+      record(pool, t, ["SC-000002"], "F", "RUH", "return"),
+      /Unauthorized/,
+    );
+    await assert.rejects(
+      record(pool, t, ["SC-000002"], "F", "JED", "return"),
+      /Unauthorized/,
+    );
+    await assert.rejects(
+      operate(pool, t, crypto.randomUUID(), {
+        action: "adjust",
+        zone: "JED",
+        kind: 0,
+        version: 0,
+        delta: 1,
+        reason: "test",
+      }),
+      /Unauthorized/,
+    );
+    await operate(pool, t, crypto.randomUUID(), {
+      action: "count",
+      zone: "JED",
+      sku: "RAD",
+      seen: [],
+    });
+    const revoke = { action: "revoke", username: "local", revision: 1 };
+    await accounts(pool, k, revoke);
+    assert.equal(await operator(pool, t), undefined);
+    await assert.rejects(accounts(pool, k, revoke), /Conflict/);
+    const fresh = await login(pool, "local", password, "");
+    assert.ok(fresh);
+    await pool.query(
+      "update operator_account set valid_until=now() where username='local'",
+    );
+    assert.equal(await operator(pool, fresh), undefined);
+    assert.equal(await login(pool, "local", password, ""), null);
   });
 } finally {
   await pool.end();

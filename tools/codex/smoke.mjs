@@ -79,6 +79,8 @@ async function smoke() {
       otp: "",
     });
     cookie = login.headers.get("set-cookie").split(";")[0];
+    await request("/api/accounts",403);
+    await request("/api/accounts",403,"POST",{action:"disable",username:"tester"});
     const batch = {
       items: ["SC-000001"],
       zone: "RUH",

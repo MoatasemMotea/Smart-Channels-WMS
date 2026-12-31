@@ -39,3 +39,8 @@
 - Added docs/CODEX.md, locked Linux x64 PostgreSQL tooling, disposable development and verification commands. Disabled automatic Next.js edits to the hand-maintained AGENTS.md.
 - Clean dependency installs and two integrated verification runs passed on Node 24 and PostgreSQL 17.12. Five unit and eight integration tests, typecheck, build, login, origin rejection, return, duplicate rejection, logout and cold restore passed. Verified development home 200, anonymous stock 401 and server cleanup.
 - No live credentials, live database, deployment or lasting backup involved. See docs/CODEX.md for unresolved release gates.
+
+## V3 account controls
+- Settings now provides owner/manager creation, password reset, disable/enable, session revocation and storekeeper zone, task and expiry controls. Changes are revision checked and logged without credentials. Run upgrade-v3 before restart. Admin creation still requires private TOTP provisioning.
+- Initial disposable verification passed including cold restore. Scoped regression checks in progress. No live data or deployment.
+- Second codex:verify passed with 5 unit and 9 integration cases, direct HTTP account denial, build, typecheck and attributed cold restore.

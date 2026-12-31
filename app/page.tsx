@@ -1,4 +1,5 @@
 "use client";
+import Accounts from "./Accounts";
 import { Operations, type Ledger } from "./Operations";
 import type { Service } from "../lib/access";
 import { createPortal } from "react-dom";
@@ -76,7 +77,11 @@ export default function Page() {
     [marked, mark] = useState<string[]>([]),
     [saved, save] = useState(false);
   const [login, ask] = useState(false);
-  const [data, set] = useState<Stock & { user: { username: string } }>(),
+  const [data, set] = useState<
+      Stock & {
+        user: { username: string; role: string; scope_zone: string | null };
+      }
+    >(),
     [en, language] = useState(false),
     [dark, theme] = useState(false),
     [q, search] = useState(""),
@@ -145,7 +150,9 @@ export default function Page() {
         return;
       }
       if (!res.ok) throw Error();
-      set(await res.json());
+      const next = await res.json();
+      set(next);
+      if (next.user.scope_zone) locate(next.user.scope_zone);
       jump(0);
       if (body) {
         success("items" in body ? items.length : 0);
@@ -1286,6 +1293,9 @@ export default function Page() {
                 {t("المظهر", "Theme")}
               </button>
               <button onClick={() => language(!en)}>{t("EN", "عربي")}</button>
+              {data.user.role !== "storekeeper" && (
+                <Accounts en={en} self={data.user.username} />
+              )}
               <button onClick={logout}>
                 <LogOut />
                 {t("خروج", "Exit")}
