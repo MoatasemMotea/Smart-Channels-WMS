@@ -29,3 +29,8 @@
 - Added authenticated model entry, XLSX preview and atomic import, observed serial counts with missing and unexpected serials, versioned accessory adjustments and transactional packing deductions. Printing uses posted batches without submitting new movements. See README for migration and opening balances.
 - Verified Node 24 build and typecheck, 5 PGlite tests and 7 PostgreSQL tests. Reapplied upgrade-v3 on a private synthetic database. Chromium checked Arabic XLSX import, English counts, 390px mobile adjustments and manual entry. Extracted text from issue and return PDFs.
 - Existing training DB untouched. Physical camera remains untested. Proxy refused the earlier preview URL (CONNECT 403). No production release. Counts record discrepancies only. Accessory returns use manual references. Signed document archive, verification QR, scoped access, inspection disposition and production backup/restore remain open.
+
+## V3 inspection and repair
+- Added revision-checked service decisions and device history. An inspection can pass or lead to repair. Repair can only return to inspection. The additive upgrade-v3 adds service_revision. No production deployment or changes to the previous training database.
+- Verified build, typecheck, 5 PGlite and 8 PostgreSQL tests including competing decisions, stale replay after a full repair cycle, blocked issue and rollback on duplicate event ID. Chromium recorded Arabic desktop repair, English mobile receipt and release with three persisted events on synthetic data.
+- Service history currently loads in the stock snapshot. Pagination, scoped accounts and signed handover documents remain open.

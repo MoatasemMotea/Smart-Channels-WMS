@@ -11,7 +11,9 @@ export async function GET() {
     rows: [data],
   } = await db.query(`
  select (select json_agg(b) from accessory b) balances,
- (select json_agg(e order by recorded_at desc) from (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where payload->>'action'<>'catalog' order by recorded_at desc limit 100) e) events,
+ (select json_agg(e order by recorded_at desc) from (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where payload->>'action' in ('adjust','count') order by recorded_at desc limit 100) e) events,
+ (select coalesce(json_agg(e order by recorded_at desc),'[]') from
+ (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where payload->>'action'='service') e) services,
  (select json_agg(a order by serial) from asset a) assets,
  (select json_agg(m order by id) from (select h.*,to_jsonb(d)->>'recipient' as recipient,to_jsonb(d)->'packing' as packing from movement h left join dispatch d on h.dispatch_id=d.id) m) moves,
  (select json_agg(p order by sku) from product p) products,
@@ -27,7 +29,7 @@ export async function POST(request: Request) {
   if (!session || !(await operator(database(), session)))
     return new Response(null, { status: 401 });
   const data = await request.json().catch(() => null);
-  if (["catalog", "adjust", "count"].includes(data?.action)) {
+  if (["catalog", "adjust", "count", "service"].includes(data?.action)) {
     try {
       await operate(database(), session, data.id, data);
     } catch (e) {

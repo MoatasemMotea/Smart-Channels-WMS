@@ -1,5 +1,6 @@
 "use client";
 import { Operations, type Ledger } from "./Operations";
+import type { Service } from "../lib/access";
 import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import {
@@ -56,7 +57,15 @@ type Movement = Snapshot["moves"][number] & {
   recipient?: string;
   packing?: number[];
 };
-type Stock = Ledger & Omit<Snapshot, "moves"> & { moves: Movement[] };
+type Stock = {
+  services: {
+    id: string;
+    recorded_at: string;
+    username: string;
+    payload: Service;
+  }[];
+} & Ledger &
+  Omit<Snapshot, "moves"> & { moves: Movement[] };
 export default function Page() {
   const [receipt, viewReceipt] = useState("");
   const [scope, scopeTo] = useState(""),
@@ -294,7 +303,8 @@ export default function Page() {
   const packing = labels.map((_, i) =>
     sku === "RAD" ? (custom[i] ?? items.length) : 0,
   );
-  const current = assets.find((a) => a.serial === asset);
+  const current = assets.find((a) => a.serial === asset) as
+    (Asset & { service_revision: number }) | undefined;
   const productName = (k: string) =>
     products.find((p) => p.sku === k)?.[lang] || k;
   const stateOf = (a: Asset) => (a.project ? "away" : a.condition);
@@ -1328,6 +1338,107 @@ export default function Page() {
                   )
                 )}
               </div>
+              {current.zone && current.condition !== "ready" && (
+                <section className="ops">
+                  <form
+                    key={asset + current.service_revision}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const form = new FormData(e.currentTarget);
+                      await load({
+                        id: crypto.randomUUID(),
+                        action: "service",
+                        serial: asset,
+                        zone: current.zone,
+                        revision: current.service_revision,
+                        from: current.condition,
+                        to: form.get("decision"),
+                        note: form.get("note"),
+                        handler: form.get("handler") ?? "",
+                      });
+                    }}
+                  >
+                    <fieldset disabled={busy}>
+                      <label>
+                        {t("قرار الفحص والصيانة", "Service decision")}
+                        <select name="decision" required defaultValue="">
+                          <option value="" disabled>
+                            {t("اختر القرار", "Choose decision")}
+                          </option>
+                          {current.condition === "repair" ? (
+                            <option value="inspection">
+                              {t(
+                                "استلام من الصيانة لإعادة الفحص",
+                                "Receive for reinspection",
+                              )}
+                            </option>
+                          ) : (
+                            <>
+                              <option value="ready">
+                                {t(
+                                  "اجتاز الفحص وإتاحة للصرف",
+                                  "Pass inspection and release",
+                                )}
+                              </option>
+                              <option value="repair">
+                                {t("إرسال للصيانة", "Send for repair")}
+                              </option>
+                            </>
+                          )}
+                        </select>
+                      </label>
+                      <label>
+                        {t(
+                          "العطل أو نتيجة الفحص والإصلاح",
+                          "Fault or inspection and repair outcome",
+                        )}
+                        <textarea name="note" required maxLength={500} />
+                      </label>
+                      <label>
+                        {t(
+                          "اسم مسؤول التسليم (مطلوب للصيانة)",
+                          "Handed over by (required for repairs)",
+                        )}
+                        <input
+                          name="handler"
+                          maxLength={120}
+                          required={current.condition === "repair"}
+                        />
+                      </label>
+                      <button className="primary">
+                        {t("تسجيل القرار", "Record decision")}
+                      </button>
+                      {error && (
+                        <p role="alert">
+                          {t(
+                            "راجع البيانات واسم مسؤول التسليم وحدّث الجهاز.",
+                            "Check details and handover name, then refresh the device.",
+                          )}
+                        </p>
+                      )}
+                    </fieldset>
+                  </form>
+                </section>
+              )}
+              {data.services
+                .filter((e) => e.payload.serial === asset)
+                .map(({ id, username, recorded_at, payload: p }) => (
+                  <article key={id} style={{ overflowWrap: "anywhere" }}>
+                    <strong>
+                      {states[p.from]} {en ? "→" : "←"} {states[p.to]}
+                    </strong>
+                    <p>
+                      {city(p.zone)} · {username} ·{" "}
+                      {new Date(recorded_at).toLocaleString(lang)}
+                    </p>
+                    <p>{p.note}</p>
+                    {p.handler && (
+                      <p>
+                        {t("مسؤول التسليم", "Handover")} · {p.handler}
+                      </p>
+                    )}
+                  </article>
+                ))}
               {history(moves.filter((m) => m.serial === asset))}
             </>
           ) : (

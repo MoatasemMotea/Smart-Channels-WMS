@@ -10,7 +10,7 @@ export type Ledger = {
         id: string;
         username: string;
         recorded_at: string;
-        payload: Exclude<Operation, { action: "catalog" }> & {
+        payload: Exclude<Operation, { action: "catalog" | "service" }> & {
           missing: string[];
           extra: string[];
           balance: number;

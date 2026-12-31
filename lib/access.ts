@@ -225,7 +225,18 @@ type Entry = {
   serial: string;
   zone: string;
 };
+export type Service = {
+  action: "service";
+  serial: string;
+  zone: string;
+  revision: number;
+  from: "inspection" | "repair";
+  to: "ready" | "repair" | "inspection";
+  note: string;
+  handler: string;
+};
 export type Operation =
+  | Service
   | { action: "catalog"; rows: Entry[] }
   | {
       action: "adjust";
@@ -317,6 +328,39 @@ export async function operate(
         delta,
         reason,
         balance: r.rows[0].qty,
+      };
+    } else if (input.action === "service") {
+      const { serial, zone, revision, from, to, note, handler } = input;
+      const allowed =
+        from === "inspection"
+          ? to === "ready" || to === "repair"
+          : from === "repair" && to === "inspection";
+      if (
+        !allowed ||
+        !valid(serial, 32) ||
+        !valid(zone, 16) ||
+        !Number.isSafeInteger(revision) ||
+        !valid(note, 500) ||
+        typeof handler !== "string" ||
+        handler.length > 120 ||
+        (to !== "ready" && !handler.trim())
+      )
+        throw Error("Invalid service decision");
+      const result = await c.query(
+        `update asset set condition=$1,service_revision=service_revision+1
+ where serial=$2 and zone=$3 and project is null and condition=$4 and service_revision=$5`,
+        [to, serial, zone, from, revision],
+      );
+      if (result.rowCount !== 1) throw Error("Stale service request");
+      payload = {
+        action: "service",
+        serial,
+        zone,
+        revision,
+        from,
+        to,
+        note: note.trim(),
+        handler: handler.trim(),
       };
     } else if (input.action === "count") {
       const { zone, sku, seen } = input;

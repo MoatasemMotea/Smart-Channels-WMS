@@ -182,6 +182,67 @@ try {
     );
     assert.deepEqual(await stock(), [3, 3, 3, 0]);
   });
+  await test("repair requires reinspection and preserves a single decision per revision", async () => {
+    const key = await login(pool, "packer", password, "");
+    assert.ok(key);
+    const serial = "SC-000001";
+    const first = {
+      action: "service" as const,
+      serial,
+      zone: "RUH",
+      revision: 0,
+      from: "inspection" as const,
+      to: "repair" as const,
+      handler: "Technician",
+      note: "Power fault",
+    };
+    const send = () => operate(pool, key, crypto.randomUUID(), first);
+    await assert.rejects(
+      operate(pool, key, crypto.randomUUID(), { ...first, handler: "" }),
+    );
+    const race = await Promise.allSettled([send(), send()]);
+    assert.equal(race.filter((x) => x.status === "fulfilled").length, 1);
+    await assert.rejects(record(pool, key, [serial], "F", "RUH", "issue"));
+    const receive = {
+      ...first,
+      revision: 1,
+      from: "repair" as const,
+      to: "inspection" as const,
+      note: "Fixed",
+    };
+    await assert.rejects(
+      operate(pool, key, crypto.randomUUID(), { ...receive, to: "ready" }),
+    );
+    const id = crypto.randomUUID();
+    await operate(pool, key, id, receive);
+    await assert.rejects(send(), /Stale/);
+    const pass = {
+      ...first,
+      revision: 2,
+      to: "ready" as const,
+      note: "Passed",
+      handler: "",
+    };
+    await assert.rejects(operate(pool, key, id, pass), { code: "23505" });
+    await operate(pool, key, crypto.randomUUID(), pass);
+    assert.deepEqual(
+      (
+        await pool.query(
+          "select condition,zone,service_revision from asset where serial=$1",
+          [serial],
+        )
+      ).rows,
+      [{ condition: "ready", zone: "RUH", service_revision: 3 }],
+    );
+    assert.equal(
+      (
+        await pool.query(
+          "select * from operation where payload->>'action'='service'",
+        )
+      ).rowCount,
+      3,
+    );
+  });
 } finally {
   await pool.end();
   await admin.query("drop schema " + schema + " cascade");

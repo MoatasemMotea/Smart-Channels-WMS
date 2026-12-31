@@ -8,3 +8,4 @@ CREATE TABLE IF NOT EXISTS operation (
  id uuid PRIMARY KEY, actor integer NOT NULL REFERENCES operator_account,
  recorded_at timestamptz NOT NULL DEFAULT clock_timestamp(), payload jsonb NOT NULL
 );
+ALTER TABLE asset ADD COLUMN IF NOT EXISTS service_revision integer NOT NULL DEFAULT 0;
