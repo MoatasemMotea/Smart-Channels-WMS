@@ -79,8 +79,11 @@ async function smoke() {
       otp: "",
     });
     cookie = login.headers.get("set-cookie").split(";")[0];
-    await request("/api/accounts",403);
-    await request("/api/accounts",403,"POST",{action:"disable",username:"tester"});
+    await request("/api/accounts", 403);
+    await request("/api/accounts", 403, "POST", {
+      action: "disable",
+      username: "tester",
+    });
     const batch = {
       items: ["SC-000001"],
       zone: "RUH",
@@ -98,6 +101,30 @@ async function smoke() {
     await request("/api/stock", 409, "POST", batch);
     await request("/api/session", 204, "DELETE");
     await request("/api/stock", 401);
+    await provision(
+      db,
+      "limited",
+      "limited@example.org",
+      password,
+      "storekeeper",
+    );
+    await db.query(
+      "update operator_account set scope_zone='JED',tasks=array['count'] where username='limited'",
+    );
+    const limited = await request("/api/session", 204, "POST", {
+      identifier: "limited",
+      password,
+      otp: "",
+    });
+    cookie = limited.headers.get("set-cookie").split(";")[0];
+    const scope = await (await request("/api/stock", 200)).json();
+    assert.ok(
+      scope.assets.length && scope.assets.every((a) => a.zone === "JED"),
+    );
+    assert.ok(scope.moves.every((m) => m.zone === "JED"));
+    assert.equal(scope.balances.length, 4);
+    await request("/api/stock", 403, "POST", batch);
+    await request("/api/session", 204, "DELETE");
     console.log("HTTP login, origin check, return, replay and logout verified");
   } finally {
     server.close();

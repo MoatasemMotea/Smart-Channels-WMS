@@ -9,8 +9,9 @@ export type Ledger = {
     | {
         id: string;
         username: string;
+        decision?: boolean | null;
         recorded_at: string;
-        payload: Exclude<Operation, { action: "catalog" | "service" }> & {
+        payload: Extract<Operation, { action: "count" | "adjust" }> & {
           missing: string[];
           extra: string[];
           balance: number;
@@ -35,7 +36,7 @@ export function Operations({
   busy: boolean;
   load: (body: object) => Promise<boolean | undefined>;
 }) {
-  const [zone, locate] = useState("RUH"),
+  const [zone, locate] = useState(data.balances[0]?.zone || "RUH"),
     [kind, select] = useState(0),
     [rows, preview] = useState<Entry[]>([]),
     [error, warn] = useState(false),
@@ -47,8 +48,12 @@ export function Operations({
     <label>
       {t("المستودع", "Warehouse")}
       <select value={zone} onChange={(e) => locate(e.target.value)}>
-        <option value="RUH">{t("الرياض", "Riyadh")}</option>
-        <option value="JED">{t("جدة", "Jeddah")}</option>
+        {data.balances.some((b) => b.zone === "RUH") && (
+          <option value="RUH">{t("الرياض", "Riyadh")}</option>
+        )}
+        {data.balances.some((b) => b.zone === "JED") && (
+          <option value="JED">{t("جدة", "Jeddah")}</option>
+        )}
       </select>
     </label>
   );

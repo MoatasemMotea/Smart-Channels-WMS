@@ -87,7 +87,7 @@ export default function Accounts({ en, self }: { en: boolean; self: string }) {
                     ? password
                     : undefined,
                 zone: f.get("zone") || null,
-                tasks: tasks.length === 6 ? null : tasks,
+                tasks: tasks.length === 11 ? null : tasks,
                 until: until ? new Date(until).toISOString() : null,
               });
             }}
@@ -156,6 +156,11 @@ export default function Accounts({ en, self }: { en: boolean; self: string }) {
                   "count",
                   "service",
                   "catalog",
+                  "receive",
+                  "reserve",
+                  "release",
+                  "transfer",
+                  "locate",
                 ].map((v, i) => (
                   <label key={v}>
                     <input
@@ -172,6 +177,11 @@ export default function Accounts({ en, self }: { en: boolean; self: string }) {
                         "جرد",
                         "صيانة",
                         "الكتالوج العام",
+                        "استلام ملحقات",
+                        "حجز",
+                        "فك الحجز",
+                        "تحويل",
+                        "تحديد الموقع",
                       ][i],
                       v,
                     )}

@@ -16,6 +16,10 @@ export async function snapshot(db: PGlite) {
         zone: string | null;
         project: string | null;
         condition: string;
+        held_for?: string;
+        held_until?: string;
+        stock_revision?: number;
+        bin_path?: string;
       }>("select * from asset order by serial")
     ).rows,
     moves: (

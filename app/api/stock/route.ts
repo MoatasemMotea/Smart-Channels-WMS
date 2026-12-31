@@ -11,12 +11,16 @@ export async function GET() {
     rows: [data],
   } = await db.query(
     `
- select (select json_agg(b) from accessory b where $1::text is null or b.zone=$1) balances,
- (select json_agg(e order by recorded_at desc) from (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where ($1 is null or payload->>'zone'=$1) and payload->>'action' in ('adjust','count') order by recorded_at desc limit 100) e) events,
+ select (select coalesce(json_agg(x order by recorded_at desc),'[]') from
+ (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on o.actor=u.id
+ where ($1::text is null or o.payload->>'zone'=$1) and payload->>'action' in ('receive','review','transfer','reserve','release','locate') order by o.recorded_at desc limit 100) x) activity,
+ (select coalesce(json_agg(r),'[]') from (select payload->>'reference' ref,(payload->>'kind')::int kind,sum((payload->>'qty')::int)::int qty from operation where payload->>'action'='receive' and ($1::text is null or payload->>'zone'=$1) group by 1,2) r) received,
+ (select json_agg(b) from accessory b where $1::text is null or b.zone=$1) balances,
+ (select json_agg(e order by recorded_at desc) from (select o.id,o.recorded_at,u.username,o.payload,(select d.payload->'approved' from operation d where d.payload->>'action'='review' and d.payload->>'reference'=o.id::text) decision from operation o join operator_account u on u.id=o.actor where ($1::text is null or payload->>'zone'=$1) and payload->>'action' in ('adjust','count') order by recorded_at desc limit 100) e) events,
  (select coalesce(json_agg(e order by recorded_at desc),'[]') from
- (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where ($1 is null or payload->>'zone'=$1) and payload->>'action'='service') e) services,
- (select coalesce(json_agg(a order by serial),'[]') from asset a where $1 is null or a.zone=$1 or (a.project is not null and (select zone from movement where serial=a.serial order by id desc limit 1)=$1)) assets,
- (select coalesce(json_agg(m order by id),'[]') from (select h.*,to_jsonb(d)->>'recipient' as recipient,to_jsonb(d)->'packing' as packing from movement h left join dispatch d on h.dispatch_id=d.id where $1 is null or h.zone=$1) m) moves,
+ (select o.id,o.recorded_at,u.username,o.payload from operation o join operator_account u on u.id=o.actor where ($1::text is null or payload->>'zone'=$1) and payload->>'action'='service') e) services,
+ (select coalesce(json_agg(a order by serial),'[]') from asset a where $1::text is null or a.zone=$1 or (a.project is not null and (select zone from movement where serial=a.serial order by id desc limit 1)=$1)) assets,
+ (select coalesce(json_agg(m order by id),'[]') from (select h.*,to_jsonb(d)->>'recipient' as recipient,to_jsonb(d)->'packing' as packing from movement h left join dispatch d on h.dispatch_id=d.id where $1::text is null or h.zone=$1) m) moves,
  (select json_agg(p order by sku) from product p) products,
  (select json_agg(p order by id) from project p) projects`,
     [user.scope_zone],
@@ -40,7 +44,20 @@ export async function POST(request: Request) {
       (data?.zone !== user.scope_zone || data?.action === "catalog"))
   )
     return new Response(null, { status: 403 });
-  if (["catalog", "adjust", "count", "service"].includes(data?.action)) {
+  if (
+    [
+      "catalog",
+      "receive",
+      "review",
+      "adjust",
+      "count",
+      "service",
+      "reserve",
+      "release",
+      "transfer",
+      "locate",
+    ].includes(data?.action)
+  ) {
     try {
       await operate(database(), session, data.id, data);
     } catch (e) {

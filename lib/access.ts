@@ -1,7 +1,12 @@
 import { Pool, type PoolClient } from "pg";
 import { hash, verify } from "@node-rs/argon2";
 import { TOTP, Secret } from "otpauth";
-import { randomBytes, createHash, randomUUID } from "node:crypto";
+import {
+  randomBytes,
+  createHash,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { readFile } from "node:fs/promises";
 export function connect() {
   const url = process.env.WMS_DATABASE_URL;
@@ -99,9 +104,26 @@ export async function login(
           })
         : null;
     const step = offset == null ? -1 : Math.floor(now / 30000) + offset;
+    const passwordValid = await verify(user.password_hash, password);
+    let recovered = false;
+    if (admin && passwordValid && /^[a-f0-9]{32}$/.test(otp)) {
+      const expected = process.env["WMS_RECOVERY_SHA256_" + user.username];
+      const fingerprint = digest(otp);
+      if (
+        expected &&
+        /^[a-f0-9]{64}$/.test(expected) &&
+        timingSafeEqual(Buffer.from(expected), Buffer.from(fingerprint))
+      ) {
+        const consumed = await c.query(
+          "insert into used_recovery(operator_id,digest) values($1,$2) on conflict do nothing",
+          [user.id, fingerprint],
+        );
+        recovered = consumed.rowCount === 1;
+      }
+    }
     if (
-      !(await verify(user.password_hash, password)) ||
-      (admin && step <= Number(user.last_step))
+      !passwordValid ||
+      (admin && !recovered && step <= Number(user.last_step))
     ) {
       await c.query(
         "update operator_account set failures=case when failures>=4 then 0 else failures+1 end,retry_after=case when failures>=4 then now()+interval '10 minutes' end where id=$1",
@@ -110,9 +132,18 @@ export async function login(
       await c.query("commit");
       return null;
     }
+    if (recovered) {
+      await c.query("delete from login_session where operator_id=$1", [
+        user.id,
+      ]);
+      await c.query(
+        "insert into operation(id,actor,payload) values($1,$2,$3)",
+        [randomUUID(), user.id, JSON.stringify({ action: "mfa-recovery" })],
+      );
+    }
     await c.query(
       "update operator_account set failures=0,retry_after=null,last_step=$1 where id=$2",
-      [step, user.id],
+      [recovered ? user.last_step : step, user.id],
     );
     const token = randomBytes(32).toString("hex");
     await c.query("delete from login_session where expires<=now()");
@@ -249,6 +280,29 @@ export type Service = {
   handler: string;
 };
 export type Operation =
+  | {
+      action: "receive";
+      zone: string;
+      reference: string;
+      kind: number;
+      qty: number;
+      previous: number;
+    }
+  | {
+      action: "review";
+      zone: string;
+      reference: string;
+      reason: string;
+      approved: boolean;
+    }
+  | {
+      action: "reserve" | "release" | "transfer" | "locate";
+      zone: string;
+      serial: string;
+      revision: number;
+      value: string;
+      until?: string;
+    }
   | Service
   | { action: "catalog"; rows: Entry[] }
   | {
@@ -284,7 +338,121 @@ export async function operate(
     let payload: object;
     const valid = (v: unknown, max = 120) =>
       typeof v === "string" && v.trim().length > 0 && v.length <= max;
-    if (input.action === "catalog") {
+    if (input.action === "receive") {
+      const { zone, kind, qty, reference, previous } = input;
+      if (
+        typeof reference !== "string" ||
+        typeof zone !== "string" ||
+        !Number.isInteger(kind) ||
+        kind < 0 ||
+        kind > 3 ||
+        !Number.isSafeInteger(qty) ||
+        qty <= 0
+      )
+        throw Error("Invalid return");
+      const issue = (
+        await c.query(
+          "select packing from dispatch d where id=$1 and exists(select 1 from movement m where m.dispatch_id=d.id and m.action='issue' and m.zone=$2) for update",
+          [reference, zone],
+        )
+      ).rows[0];
+      const total = (
+        await c.query(
+          "select coalesce(sum((payload->>'qty')::integer),0)::int n from operation where payload->>'action'='receive' and payload->>'reference'=$1 and payload->>'kind'=$2",
+          [reference, String(kind)],
+        )
+      ).rows[0].n;
+      if (
+        !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(reference) ||
+        !issue?.packing?.[kind] ||
+        total !== previous ||
+        total + qty > issue.packing[kind]
+      )
+        throw Error("Unexpected return");
+      await c.query(
+        "update accessory set qty=qty+$3,version=version+1 where zone=$1 and kind=$2",
+        [zone, kind, qty],
+      );
+      payload = { action: input.action, zone, kind, qty, reference };
+    } else if (input.action === "review") {
+      const { zone, reference, reason, approved } = input;
+      if (
+        !valid(reason, 300) ||
+        typeof approved !== "boolean" ||
+        typeof reference !== "string"
+      )
+        throw Error("Invalid decision");
+      const count = await c.query(
+        "select id from operation where id=$1 and actor<>$2 and payload->>'action'='count' and payload->>'zone'=$3 and exists(select 1 from operator_account where id=$2 and role in ('owner','manager'))",
+        [reference, user.rows[0].operator_id, zone],
+      );
+      if (!count.rowCount) throw Error("Unauthorized");
+      payload = {
+        action: input.action,
+        zone,
+        reference: count.rows[0].id,
+        reason,
+        approved,
+      };
+    } else if ("revision" in input && input.action !== "service") {
+      const { action, serial, revision, zone, value } = input;
+      if (
+        !Number.isInteger(revision) ||
+        !valid(serial, 32) ||
+        !valid(zone, 16) ||
+        !valid(value, 96)
+      )
+        throw Error("Invalid stock request");
+      const a = (
+        await c.query(
+          "select *,held_until>clock_timestamp() active from asset where zone=$1 and serial=$2 and stock_revision=$3 for update",
+          [zone, serial, revision],
+        )
+      ).rows[0];
+      if (!a) throw Error("Stale device");
+      if (action === "locate") {
+        await c.query("update asset set bin_path=$2 where serial=$1", [
+          serial,
+          value.trim(),
+        ]);
+      } else if (
+        action === "transfer" &&
+        !scope_zone &&
+        !a.active &&
+        a.condition === "ready" &&
+        zone !== value &&
+        ["RUH", "JED"].includes(value)
+      ) {
+        await c.query("update asset set zone=$2 where serial=$1", [
+          serial,
+          value,
+        ]);
+      } else if (
+        action === "reserve" &&
+        !a.active &&
+        a.condition === "ready" &&
+        typeof input.until === "string" &&
+        Date.parse(input.until) > Date.now()
+      ) {
+        await c.query(
+          "update asset set held_for=$2,held_until=$3 where serial=$1",
+          [serial, value, input.until],
+        );
+      } else if (action === "release" && a.active && a.held_for === value) {
+        await c.query(
+          "update asset set held_for=null,held_until=null where serial=$1",
+          [serial],
+        );
+      } else throw Error("Ineligible");
+      payload = {
+        action,
+        serial,
+        zone,
+        value,
+        revision,
+        until: action === "reserve" ? input.until : undefined,
+      };
+    } else if (input.action === "catalog") {
       const { rows } = input;
       if (!Array.isArray(rows) || !rows.length || rows.length > 500)
         throw Error("Invalid batch");
@@ -496,6 +664,11 @@ export async function accounts(
                     "count",
                     "service",
                     "catalog",
+                    "receive",
+                    "reserve",
+                    "release",
+                    "transfer",
+                    "locate",
                   ].includes(x),
               ))) ||
           (until !== null &&

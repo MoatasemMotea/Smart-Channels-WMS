@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { TOTP, Secret } from "otpauth";
 import {
@@ -305,6 +305,126 @@ try {
     );
     assert.equal(await operator(pool, fresh), undefined);
     assert.equal(await login(pool, "local", password, ""), null);
+  });
+  await test("location, reservation contention, transfer and conserved stock", async () => {
+    await provision(
+      pool,
+      "runner",
+      "runner@example.org",
+      password,
+      "storekeeper",
+    );
+    const k = await login(pool, "runner", password, "");
+    assert.ok(k);
+    const serial = "SC-000297";
+    const base = { zone: "RUH", serial, revision: 0, value: "A/03" };
+    const run = (input: Parameters<typeof operate>[3]) =>
+      operate(pool, k, crypto.randomUUID(), input);
+    await run({ ...base, action: "locate" });
+    const hold = () =>
+      run({
+        ...base,
+        action: "reserve",
+        value: "F",
+        revision: 1,
+        until: new Date(Date.now() + 600000).toISOString(),
+      });
+    assert.equal(
+      (await Promise.allSettled([hold(), hold()])).filter(
+        (x) => x.status === "fulfilled",
+      ).length,
+      1,
+    );
+    await assert.rejects(
+      record(pool, k, [serial], "A", "RUH", "issue"),
+      /Reserved/,
+    );
+    await assert.rejects(
+      run({ ...base, action: "transfer", value: "JED", revision: 2 }),
+    );
+    await run({ ...base, action: "release", value: "F", revision: 2 });
+    await run({ ...base, action: "transfer", value: "JED", revision: 3 });
+    await assert.rejects(
+      run({ ...base, action: "transfer", value: "JED", revision: 3 }),
+    );
+    assert.deepEqual(
+      (
+        await pool.query(
+          "select zone,held_for,bin_path from asset where serial=$1",
+          [serial],
+        )
+      ).rows,
+      [{ zone: "JED", held_for: null, bin_path: null }],
+    );
+  });
+  await test("receipts cap concurrent accessory returns and require an independent count reviewer", async () => {
+    const k = await login(pool, "runner", password, "");
+    assert.ok(k);
+    const reference = (
+      await pool.query(
+        "select dispatch_id from movement where serial='SC-000141' and action='issue' and dispatch_id is not null order by id limit 1",
+      )
+    ).rows[0].dispatch_id;
+    const receive = (qty: number, previous: number) =>
+      operate(pool, k, crypto.randomUUID(), {
+        action: "receive",
+        reference,
+        zone: "RUH",
+        kind: 0,
+        qty,
+        previous,
+      });
+    await assert.rejects(receive(3, 0));
+    assert.equal(
+      (await Promise.allSettled([receive(1, 0), receive(1, 0)])).filter(
+        (r) => r.status === "fulfilled",
+      ).length,
+      1,
+    );
+    await receive(1, 1);
+    await assert.rejects(receive(1, 2));
+    const id = crypto.randomUUID();
+    await operate(pool, k, id, {
+      action: "count",
+      zone: "RUH",
+      sku: "RAD",
+      seen: [],
+    });
+    const review = (token: string) =>
+      operate(pool, token, crypto.randomUUID(), {
+        action: "review",
+        reference: id,
+        zone: "RUH",
+        approved: false,
+        reason: "Recount",
+      });
+    await assert.rejects(review(k));
+    const m = new Secret({ size: 20 });
+    process.env.WMS_TOTP_review = m.base32;
+    await provision(pool, "review", "review@example.org", password, "owner");
+    const r = await login(
+      pool,
+      "review",
+      password,
+      new TOTP({ secret: m }).generate(),
+    );
+    assert.ok(r);
+    await review(r);
+    await assert.rejects(review(r));
+  });
+  await test("privileged recovery requires password and burns a code once", async () => {
+    const code = randomBytes(16).toString("hex");
+    process.env.WMS_RECOVERY_SHA256_boss = createHash("sha256")
+      .update(code)
+      .digest("hex");
+    assert.equal(await login(pool, "boss", password + "x", code), null);
+    const tokens = await Promise.all([
+      login(pool, "boss", password, code),
+      login(pool, "boss", password, code),
+    ]);
+    assert.equal(tokens.filter(Boolean).length, 1);
+    assert.equal(await login(pool, "boss", password, code), null);
+    delete process.env.WMS_RECOVERY_SHA256_boss;
   });
 } finally {
   await pool.end();

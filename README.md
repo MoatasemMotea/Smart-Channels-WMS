@@ -53,3 +53,13 @@ Restart the training service on its configured port. Both upgrades are additive 
 - Inspection and repair: rerun `node db/setup.ts upgrade-v3` on earlier V3 training databases before restarting. Open a device via Service or search. Record a finding to release a passed device or send it for repair. Record the handover person on both repair legs. After repair, receive the device for reinspection before release. The device card retains the operator, timestamp and findings.
 
 For Codex setup, isolated checks and pre-launch work, see [docs/CODEX.md](docs/CODEX.md).
+
+### V3 development branch controls
+
+Reapply upgrade-v3 before starting this version. It adds scope and expiry fields, operation indexes, reservations and the stock revision trigger. First take a private backup and test the upgrade on an isolated copy. Never initialize an existing database.
+
+Owners and managers can open Settings → Manage users. Configure the private TOTP secret before creating another privileged account. Scope settings apply only to storekeepers. Unchecking every task leaves read access. A single warehouse scope excludes global catalog changes and cross-store transfers. Account changes revoke target sessions. Use named accounts and separate identities for independent count decisions.
+
+Open a device for bin location, transfer and project hold controls. Refresh after a reservation expires. Reports → select a posted issue to receive accessories against its original quantities. Clear the selection for movement exports. Dates use Riyadh day boundaries and exported timestamps use UTC. Scan a receipt code while signed in to look up a visible batch. This lookup is not proof of a signature.
+
+Optional emergency second factor for each owner or manager requires a separately protected, cryptographically random 16-byte recovery code encoded as 32 lowercase hex characters. Provision only its lowercase SHA-256 hex digest of the 32 ASCII characters as WMS_RECOVERY_SHA256_<username> in the runtime secret manager. Keep the actual code in a separate offline vault. It replaces one OTP alongside the password, revokes prior sessions, and records consumption. Rotate the TOTP secret and recovery digest after use. Rotate recovery digests and invalidate restored sessions before admitting traffic after a restore. Never reuse a prior code.

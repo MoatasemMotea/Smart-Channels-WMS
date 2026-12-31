@@ -1,4 +1,6 @@
 "use client";
+import MovementReport from "./MovementReport";
+import { QRCodeSVG } from "qrcode.react";
 import Accounts from "./Accounts";
 import { Operations, type Ledger } from "./Operations";
 import type { Service } from "../lib/access";
@@ -59,6 +61,21 @@ type Movement = Snapshot["moves"][number] & {
   packing?: number[];
 };
 type Stock = {
+  received: { ref: string; kind: number; qty: number }[];
+  activity: {
+    id: string;
+    username: string;
+    recorded_at: string;
+    payload: {
+      action: string;
+      zone: string;
+      serial?: string;
+      reference?: string;
+      value?: string;
+      reason?: string;
+      qty?: number;
+    };
+  }[];
   services: {
     id: string;
     recorded_at: string;
@@ -235,14 +252,14 @@ export default function Page() {
             </label>
             <label>
               {t(
-                "رمز التحقق للمالك والمدير",
-                "Authenticator code for owner and manager",
+                "رمز التحقق أو رمز الاسترداد للمالك والمدير",
+                "Owner / manager authenticator or recovery code",
               )}
               <input
                 name="otp"
-                inputMode="numeric"
+                autoCapitalize="none"
                 autoComplete="one-time-code"
-                maxLength={6}
+                maxLength={32}
                 dir="ltr"
               />
             </label>
@@ -272,6 +289,7 @@ export default function Page() {
       </main>
     );
   const { assets, products, projects, moves } = data;
+  const zones = data.user.scope_zone ? [data.user.scope_zone] : ["RUH", "JED"];
   const needle = q.trim().toLowerCase();
   const results = products.filter((p) =>
     [p.ar, p.en, p.sku].join(" ").toLowerCase().includes(needle),
@@ -279,7 +297,12 @@ export default function Page() {
 
   const product = products.find((p) => p.sku === sku)!;
   const stock = assets.filter((a) => a.sku === sku);
-  const ready = stock.filter((a) => a.zone && a.condition === "ready");
+  const held = (a: Asset) =>
+    !!a.held_until && Date.parse(a.held_until) > Date.now();
+  const ready = stock.filter(
+    (a) =>
+      a.zone && a.condition === "ready" && (!held(a) || a.held_for === project),
+  );
   const away = stock.filter((a) => a.project);
   const serials = new Set(stock.map((a) => a.serial));
   const log = moves.filter((m) => serials.has(m.serial));
@@ -314,8 +337,10 @@ export default function Page() {
     (Asset & { service_revision: number }) | undefined;
   const productName = (k: string) =>
     products.find((p) => p.sku === k)?.[lang] || k;
-  const stateOf = (a: Asset) => (a.project ? "away" : a.condition);
+  const stateOf = (a: Asset) =>
+    a.project ? "away" : held(a) ? "reserved" : a.condition;
   const states: Record<string, string> = {
+    reserved: t("محجوز", "Reserved"),
     away: t("في مشروع", "On site"),
     ready: t("متاح", "Available"),
     inspection: t("بانتظار الفحص", "Inspection"),
@@ -362,7 +387,7 @@ export default function Page() {
   function issue(k = sku, a?: Asset) {
     select(k);
     show("");
-    start("issue", "F");
+    start("issue", a && held(a) ? a.held_for! : "F");
     locate(
       a?.zone ||
         assets.find((x) => x.sku === k && stateOf(x) === "ready")?.zone ||
@@ -434,6 +459,7 @@ export default function Page() {
     const groups = [
       ["", t("إجمالي الأجهزة", "Total devices"), Monitor],
       ["ready", t("متاح للصرف", "Available"), Layers],
+      ["reserved", states.reserved, ClipboardCheck],
       ["away", t("في المشاريع", "On site"), Briefcase],
       ...(k
         ? ([
@@ -478,7 +504,7 @@ export default function Page() {
             ? t("المتاح للصرف", "Available")
             : t("توزيع المخزون على المستودعات", "Available by warehouse")}
         </h2>
-        {["RUH", "JED"].map((z) => {
+        {zones.map((z) => {
           const n = available.filter((a) => a.zone === z).length;
           return (
             <button key={z} onClick={() => inventory("ready", z, k)}>
@@ -501,7 +527,7 @@ export default function Page() {
         </h2>
         <img alt="" src={dark ? "/night.webp" : "/day.webp"} />
         <div className="duo">
-          {["RUH", "JED"].map((z) => (
+          {zones.map((z) => (
             <button key={z} onClick={() => inventory("ready", z, k)}>
               {city(z)}{" "}
               <b>
@@ -760,7 +786,7 @@ export default function Page() {
                 onChange={(e) => scopeTo(e.target.value)}
               >
                 <option value="">{t("كل المستودعات", "All warehouses")}</option>
-                {["RUH", "JED"].map((z) => (
+                {zones.map((z) => (
                   <option key={z} value={z}>
                     {city(z)}
                   </option>
@@ -865,6 +891,7 @@ export default function Page() {
           )}
           {page === "reports" && (
             <>
+              {!first && <MovementReport moves={moves} en={en} />}
               <section className="ops">
                 <h3>{t("طباعة المستندات", "Print documents")}</h3>
                 <select
@@ -891,6 +918,7 @@ export default function Page() {
                     </button>
                     {createPortal(
                       <article className="slip" dir="ltr">
+                        <QRCodeSVG value={"SCWMS:" + receipt} size={88} />
                         <h1>SC WMS · تدريب / Training</h1>
                         <h2>
                           {first.action === "issue"
@@ -936,6 +964,147 @@ export default function Page() {
                       document.body,
                     )}
                   </>
+                )}
+              </section>
+              {first?.action === "issue" && first.packing && (
+                <section className="ops">
+                  <h3>
+                    {t("إرجاع ملحقات السند", "Return issued accessories")}
+                  </h3>
+                  {first.packing.map((n, kind) => {
+                    const previous =
+                      data.received.find(
+                        (r) => r.ref === receipt && r.kind === kind,
+                      )?.qty || 0;
+                    return (
+                      n > 0 && (
+                        <form
+                          key={receipt + kind + previous}
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void load({
+                              id: crypto.randomUUID(),
+                              action: "receive",
+                              reference: receipt,
+                              kind,
+                              previous,
+                              zone: first.zone,
+                              qty: Number(
+                                new FormData(e.currentTarget).get("qty"),
+                              ),
+                            });
+                          }}
+                        >
+                          <label>
+                            {labels[kind]} · {previous}/{n}{" "}
+                            {previous < n && (
+                              <input
+                                type="number"
+                                min={1}
+                                max={n - previous}
+                                name="qty"
+                                required
+                              />
+                            )}
+                          </label>
+                          {previous < n && (
+                            <button disabled={busy}>
+                              {t("استلام", "Receive")}
+                            </button>
+                          )}
+                        </form>
+                      )
+                    );
+                  })}
+                </section>
+              )}
+              <section className="ops">
+                <h3>{t("مراجعة محاضر الجرد", "Count review")}</h3>
+                {data.events?.map(
+                  (e) =>
+                    e.payload.action === "count" && (
+                      <article key={e.id}>
+                        <p>
+                          {e.username} · {e.payload.zone} · {e.payload.sku} ·{" "}
+                          {new Date(e.recorded_at).toLocaleString(lang)}
+                        </p>
+                        <p>
+                          {t("ناقص", "Missing")}{" "}
+                          {e.payload.missing.join(", ") || "—"} ·{" "}
+                          {t("زائد", "Extra")}{" "}
+                          {e.payload.extra.join(", ") || "—"}
+                        </p>
+                        {e.decision != null ? (
+                          e.decision ? (
+                            t("معتمد", "Approved")
+                          ) : (
+                            t("مرفوض", "Rejected")
+                          )
+                        ) : data.user.role !== "storekeeper" &&
+                          e.username !== data.user.username ? (
+                          <form
+                            onSubmit={(ev) => {
+                              ev.preventDefault();
+                              void load({
+                                id: crypto.randomUUID(),
+                                action: "review",
+                                zone: e.payload.zone,
+                                reference: e.id,
+                                approved:
+                                  (
+                                    ev.nativeEvent as SubmitEvent
+                                  ).submitter?.getAttribute("value") === "yes",
+                                reason: new FormData(ev.currentTarget).get(
+                                  "reason",
+                                ),
+                              });
+                            }}
+                          >
+                            <label>
+                              {t(
+                                "السبب · القرار لا يغيّر الرصيد",
+                                "Reason · decision does not change stock",
+                              )}
+                              <input required maxLength={300} name="reason" />
+                            </label>
+                            <button disabled={busy} value="yes">
+                              {t("اعتماد", "Approve")}
+                            </button>
+                            <button disabled={busy} value="no">
+                              {t("رفض", "Reject")}
+                            </button>
+                          </form>
+                        ) : (
+                          t("قيد المراجعة", "Pending")
+                        )}
+                      </article>
+                    ),
+                )}
+              </section>
+              <section>
+                <h3>{t("سجل العمليات", "Activity log")}</h3>
+                {data.activity.map(
+                  ({ id, username, recorded_at, payload: p }) => (
+                    <p key={id}>
+                      {new Date(recorded_at).toLocaleString(lang)} · {username}{" "}
+                      · {p.zone} ·{" "}
+                      {t(
+                        (
+                          {
+                            receive: "استلام",
+                            review: "مراجعة",
+                            transfer: "تحويل",
+                            reserve: "حجز",
+                            release: "فك الحجز",
+                            locate: "الموقع",
+                          } as Record<string, string>
+                        )[p.action],
+                        p.action,
+                      )}{" "}
+                      · <bdi>{p.serial || p.reference}</bdi>{" "}
+                      {p.value || p.reason || p.qty}
+                    </p>
+                  ),
                 )}
               </section>
               <section>{history(moves)}</section>
@@ -1016,7 +1185,7 @@ export default function Page() {
                         <option value="">
                           {t("كل المواقع", "All locations")}
                         </option>
-                        {["RUH", "JED"].map((z) => (
+                        {zones.map((z) => (
                           <option value={z} key={z}>
                             {city(z)}
                           </option>
@@ -1305,7 +1474,8 @@ export default function Page() {
             <>
               <h2>
                 {category(current.sku)} {productName(current.sku)}{" "}
-                <bdi>{current.serial}</bdi>
+                <bdi>{current.serial}</bdi>{" "}
+                <QRCodeSVG size={96} value={current.serial} marginSize={4} />
               </h2>
               <p>
                 {where(current)} · {states[stateOf(current)]} ·{" "}
@@ -1338,7 +1508,8 @@ export default function Page() {
                     {t("استرجاع", "Return")}
                   </button>
                 ) : (
-                  current.condition === "ready" && (
+                  current.condition === "ready" &&
+                  (!held(current) || current.held_for === project) && (
                     <button
                       className="primary"
                       onClick={() => issue(current.sku, current)}
@@ -1348,6 +1519,94 @@ export default function Page() {
                   )
                 )}
               </div>
+              {current.zone && (
+                <section className="ops">
+                  <form
+                    key={asset + ":" + current.stock_revision}
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const f = new FormData(e.currentTarget),
+                        action = (
+                          e.nativeEvent as SubmitEvent
+                        ).submitter?.getAttribute("value");
+                      const end = String(f.get("until") || "");
+                      if (action === "reserve" && !end) return;
+                      await load({
+                        action,
+                        id: crypto.randomUUID(),
+                        serial: asset,
+                        zone: current.zone,
+                        revision: current.stock_revision,
+                        value:
+                          action === "locate"
+                            ? f.get("bin")
+                            : action === "transfer"
+                              ? current.zone === "RUH"
+                                ? "JED"
+                                : "RUH"
+                              : action === "release"
+                                ? current.held_for
+                                : f.get("target"),
+                        until:
+                          action === "reserve"
+                            ? new Date(end).toISOString()
+                            : undefined,
+                      });
+                    }}
+                  >
+                    <label>
+                      {t("الممر / الرف / الخانة", "Aisle / shelf / bin")}
+                      <input
+                        name="bin"
+                        maxLength={96}
+                        defaultValue={current.bin_path || ""}
+                      />
+                    </label>
+                    <button disabled={busy} value="locate">
+                      {t("حفظ الموقع", "Save location")}
+                    </button>
+                    {held(current) ? (
+                      <>
+                        <p>
+                          {name(current.held_for!)} ·{" "}
+                          {new Date(current.held_until!).toLocaleString(lang)}
+                        </p>
+                        <button disabled={busy} value="release">
+                          {t("فك الحجز", "Release reservation")}
+                        </button>
+                      </>
+                    ) : (
+                      current.condition === "ready" && (
+                        <>
+                          <label>
+                            {t("المشروع", "Project")}
+                            <select name="target">
+                              {projects.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p[lang]}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            {t("الحجز حتى", "Reserve until")}
+                            <input name="until" type="datetime-local" />
+                          </label>
+                          <button disabled={busy} value="reserve">
+                            {t("حجز", "Reserve")}
+                          </button>
+                          {!data.user.scope_zone && (
+                            <button disabled={busy} value="transfer">
+                              {t("تحويل إلى", "Transfer to")}{" "}
+                              {city(current.zone === "RUH" ? "JED" : "RUH")}
+                            </button>
+                          )}
+                        </>
+                      )
+                    )}
+                  </form>
+                </section>
+              )}
               {current.zone && current.condition !== "ready" && (
                 <section className="ops">
                   <form
@@ -1457,6 +1716,12 @@ export default function Page() {
                 <Scanner
                   en={en}
                   accept={(s) => {
+                    if (s.startsWith("SCWMS:") && documents.has(s.slice(6))) {
+                      show("");
+                      navigate("reports");
+                      viewReceipt(s.slice(6));
+                      return;
+                    }
                     const a = assets.find(
                       (a) => a.serial === s || a.imei === s,
                     );
@@ -1635,7 +1900,7 @@ export default function Page() {
                       if (!returning) check([]);
                     }}
                   >
-                    {["RUH", "JED"].map((z) => (
+                    {zones.map((z) => (
                       <option key={z} value={z}>
                         {city(z)}
                       </option>
@@ -1919,7 +2184,7 @@ export default function Page() {
                             );
                             select(d.sku);
                             pick(d.project);
-                            locate(d.zone);
+                            locate(data.user.scope_zone || d.zone);
                             receive(d.receiver);
                             edit(d.custom);
                             check(

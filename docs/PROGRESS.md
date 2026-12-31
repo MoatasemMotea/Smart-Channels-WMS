@@ -44,3 +44,14 @@
 - Settings now provides owner/manager creation, password reset, disable/enable, session revocation and storekeeper zone, task and expiry controls. Changes are revision checked and logged without credentials. Run upgrade-v3 before restart. Admin creation still requires private TOTP provisioning.
 - Initial disposable verification passed including cold restore. Scoped regression checks in progress. No live data or deployment.
 - Second codex:verify passed with 5 unit and 9 integration cases, direct HTTP account denial, build, typecheck and attributed cold restore.
+
+## Storage and reservations
+- Added device bin path, immediate time-limited project holds, release and ready-device transfers between RUH and JED. A database trigger prevents unrelated issue and clears location on movement. Scoped operators cannot transfer out of scope. Added concurrent hold and stale transfer tests.
+- Third codex:verify passed 5 unit and 10 integration tests including reservation contention, typecheck, build, authenticated HTTP and cold restore.
+- Reports now show an activity log, original-issue accessory partial returns and independent manager/owner count decisions. Review alone never writes off a missing asset. Reversal and reconciliation workflow remains open.
+- Fourth verification caught PostgreSQL parameter inference in the scoped snapshot. Explicit text casts fixed HTTP 500. Fifth verification passed 5 unit and 11 integration tests, HTTP isolation of JED, build, typecheck and cold restore.
+- Device QR and posted dispatch QR resolve inside the authenticated snapshot. Reports provide local XLSX/CSV exports and a browser PDF print layout with Riyadh date filters. No external lookup or signature authentication is implied.
+- Added one-use emergency MFA via a separately provisioned offline code. Consumption is transactional, revokes earlier sessions and retains TOTP replay protection.
+- Final verification in this iteration passed 5 unit and 12 integration tests on isolated PostgreSQL 17, Next build, typecheck, signed-in HTTP checks and cold restore. npm audit --omit=dev reported no known vulnerabilities. Chromium measured zero page horizontal overflow for Arabic and English dashboards at 390 and 1440 pixels. Verified manager settings layout with a synthetic owner, 140 training rows in Excel and PDF. Physical scanning and gateway testing pending.
+- bash tools/codex/run.sh benchmark uses temporary indexed tables and 200 timed local queries per case after warm-up. Observed p95 serial / IMEI suffix in ms at 100k was 0.225 / 0.250 and at 500k was 0.361 / 0.293. These numbers exclude application rendering, snapshots, network and concurrent loads.
+- Release blocked. See RELEASE.md. No staging deployment, production data or domain changes.

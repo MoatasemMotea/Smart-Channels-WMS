@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 mode=${1:-verify}
-[[ $mode == verify || $mode == dev ]] || exit 2
+[[ $mode == verify || $mode == benchmark || $mode == dev ]] || exit 2
 node -e 'if (process.versions.node.split(".")[0] !== "24") throw Error("Use Node 24")'
 export NEXT_TELEMETRY_DISABLED=1
 bin="$PWD/tools/codex/node_modules/@embedded-postgres/linux-x64/native/bin"
@@ -29,6 +29,10 @@ start_db
 node db/setup.ts init-training
 node db/setup.ts upgrade-v2
 node db/setup.ts upgrade-v3
+if [[ $mode == benchmark ]]; then
+  node tools/codex/benchmark.mjs
+  exit
+fi
 if [[ $mode == dev ]]; then
   export WMS_ORIGIN=http://127.0.0.1:3100
   if [[ -n ${WMS_NEW_PASSWORD:-} ]]; then
